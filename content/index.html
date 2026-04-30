@@ -152,6 +152,7 @@
     <script>
         /** vscode ref **/
         const vscode = acquireVsCodeApi();
+        const savedState = vscode.getState() || {};
 
         const currentHighlight = $();
 
@@ -164,7 +165,7 @@
         var viewConfig;
         
         // currently selected graphviz render engine
-        var selectedEngine = "dot";
+        var selectedEngine = savedState.selectedEngine || "dot";
 
         // Object for saving the current GraphVizSVG Object
         var gv;
@@ -183,6 +184,12 @@
 
         // Array with the current Selections
         var currentSelection = [];
+
+        function persistState(state) {
+            vscode.setState(Object.assign({}, vscode.getState() || {}, state, {
+                selectedEngine: selectedEngine,
+            }));
+        }
 
         $("#faulttoolbar").hide();
         $("#searchtoolbar").hide();
@@ -209,6 +216,7 @@
 
         function changeEngine(newEngine) {
             selectedEngine = newEngine;
+            persistState({});
             if(vsCodeMessage) {
                 render(vsCodeMessage.value);
             }
@@ -330,6 +338,12 @@
             switch (message.command) {
                 case 'renderDot':
                     vsCodeMessage = message;
+                    persistState({
+                        content: message.value,
+                        search: message.search,
+                        title: message.title,
+                        uri: message.uri,
+                    });
                     render(message.value);
                     break;
                 case 'setConfig':

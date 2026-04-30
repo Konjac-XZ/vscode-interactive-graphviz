@@ -13,7 +13,7 @@
     "license": "GPLv3",
     "icon": "images/icon.png",
     "engines": {
-        "vscode": "^1.20.2"
+        "vscode": "^1.72.0"
     },
     "categories": [
         "Programming Languages"
@@ -29,7 +29,8 @@
     "browser": "./dist/extension.js",
     "activationEvents": [
         "onCommand:graphviz-interactive-preview.preview.beside",
-        "onLanguage:dot"
+        "onLanguage:dot",
+        "onWebviewPanel:graphvizPreview"
     ],
     "contributes": {
         "languages": [
@@ -157,7 +158,7 @@
         "@types/lodash": "^4.14.178",
         "@types/mocha": "^9.0.0",
         "@types/node": "14.x",
-        "@types/vscode": "^1.20.2",
+        "@types/vscode": "^1.72.0",
         "@types/xml2js": "^0.4.9",
         "@typescript-eslint/eslint-plugin": "^5.10.2",
         "@typescript-eslint/parser": "^5.10.2",

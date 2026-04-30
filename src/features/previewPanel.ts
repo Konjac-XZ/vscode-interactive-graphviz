@@ -205,7 +205,13 @@ export default class PreviewPanel {
     }
 
     // Send the message to the renderer
-    this.panel.webview.postMessage({ command: "renderDot", value: dotSrc });
+    this.panel.webview.postMessage({
+      command: "renderDot",
+      value: dotSrc,
+      search: this.search,
+      title: this.panel.title,
+      uri: this.uri?.toString(),
+    });
 
     // Increase the started renders counter so that only one progress
     // indicator is created.

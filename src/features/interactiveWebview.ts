@@ -14,6 +14,15 @@ import prepareHTML from "../prepareHTML";
 
 const webviewPanelContent = require("../../content/index.html").default;
 
+const previewPanelViewType = "graphvizPreview";
+
+export interface PreviewPanelState {
+  uri?: string;
+  title?: string;
+  content?: string;
+  search?: unknown;
+}
+
 /** global vars */
 
 /** classdecs */
@@ -21,11 +30,44 @@ const webviewPanelContent = require("../../content/index.html").default;
 export default class InteractiveWebviewGenerator {
   private context: vscode.ExtensionContext;
 
-  private webviewPanels: Map<String, PreviewPanel>;
+  private webviewPanels: Map<string, PreviewPanel>;
 
   constructor(context: vscode.ExtensionContext) {
     this.context = context;
     this.webviewPanels = new Map();
+  }
+
+  private static getPanelKey(uri: vscode.Uri | undefined) {
+    return uri?.toString();
+  }
+
+  private attachPreviewPanel(previewPanel: PreviewPanel) {
+    const key = InteractiveWebviewGenerator.getPanelKey(previewPanel.uri);
+
+    if (key) {
+      this.webviewPanels.set(key, previewPanel);
+    }
+
+    previewPanel.getPanel().onDidDispose(() => {
+      previewPanel.dispose();
+      if (key) {
+        this.webviewPanels.delete(key);
+      }
+    }, undefined, this.context.subscriptions);
+
+    previewPanel.getPanel().onDidChangeViewState(
+      () => this.rebuild(),
+      undefined,
+      this.context.subscriptions,
+    );
+
+    previewPanel.getPanel().webview.onDidReceiveMessage(
+      (e: any) => this.handleMessage(previewPanel, e),
+      undefined,
+      this.context.subscriptions,
+    );
+
+    return previewPanel;
   }
 
   setNeedsRebuild(uri: vscode.Uri, needsRebuild: boolean) {
@@ -49,12 +91,48 @@ export default class InteractiveWebviewGenerator {
     this.webviewPanels.forEach((panel) => {
       if (panel.getNeedsRebuild() && panel.getPanel().visible) {
         const findTextDocument = vscode.workspace.textDocuments.find(
-          (doc) => doc.uri === panel.uri,
+          (doc) => doc.uri.toString() === panel.uri?.toString(),
         );
         if (!findTextDocument) return;
         this.updateContent(panel);
       }
     });
+  }
+
+  async restorePreviewPanel(
+    webviewPanel: vscode.WebviewPanel,
+    state: PreviewPanelState | undefined,
+  ): Promise<PreviewPanel> {
+    const uri = state?.uri ? vscode.Uri.parse(state.uri) : undefined;
+    const restoredWebviewPanel = webviewPanel;
+    const previewPanel = this.attachPreviewPanel(new PreviewPanel(uri, webviewPanel));
+
+    restoredWebviewPanel.iconPath = Utils.joinPath(
+      this.context.extensionUri,
+      "content",
+      "icon.png",
+    );
+    if (state?.title) {
+      restoredWebviewPanel.title = state.title;
+    }
+
+    if (state?.search != null) {
+      previewPanel.search = state.search as PreviewPanel["search"];
+    }
+
+    if (state?.content !== undefined) {
+      previewPanel.waitingForRendering = state.content;
+    } else if (uri) {
+      try {
+        const doc = await vscode.workspace.openTextDocument(uri);
+        previewPanel.waitingForRendering = doc.getText();
+      } catch {
+        previewPanel.waitingForRendering = undefined;
+      }
+    }
+
+    this.updateContent(previewPanel);
+    return previewPanel;
   }
 
   async revealOrCreatePreview(
@@ -83,27 +161,6 @@ export default class InteractiveWebviewGenerator {
           reject();
           return;
         }
-        if (uri) {
-          that.webviewPanels.set(uri.toString(), previewPanel);
-        }
-        // when the user closes the tab, remove the panel
-        previewPanel.getPanel().onDidDispose(() => {
-          previewPanel?.dispose();
-          if (uri) {
-            // eslint-disable-next-line no-sequences
-            return that.webviewPanels.delete(uri.toString()), undefined, that.context.subscriptions;
-          }
-          return that.context.subscriptions;
-        });
-        // when the pane becomes visible again, refresh it
-        // eslint-disable-next-line no-unused-vars
-        previewPanel.getPanel().onDidChangeViewState((_: any) => that.rebuild());
-
-        previewPanel.getPanel().webview.onDidReceiveMessage(
-          (e: any) => that.handleMessage(previewPanel as PreviewPanel, e),
-          undefined,
-          that.context.subscriptions,
-        );
       }
 
       that.updateContent(previewPanel);
@@ -194,18 +251,23 @@ export default class InteractiveWebviewGenerator {
   ) {
     const previewTitle = title || `Preview: '${uri ? Utils.basename(uri) : "Unnamed"}'`;
 
-    const webViewPanel = vscode.window.createWebviewPanel("graphvizPreview", previewTitle, displayColumn, {
-      enableFindWidget: false,
-      enableScripts: true,
-      retainContextWhenHidden: true,
-      localResourceRoots: [
-        Utils.joinPath(this.context.extensionUri, "content"),
-      ],
-    });
+    const webViewPanel = vscode.window.createWebviewPanel(
+      previewPanelViewType,
+      previewTitle,
+      displayColumn,
+      {
+        enableFindWidget: false,
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: [
+          Utils.joinPath(this.context.extensionUri, "content"),
+        ],
+      },
+    );
 
     webViewPanel.iconPath = Utils.joinPath(this.context.extensionUri, "content", "icon.png");
 
-    return new PreviewPanel(uri, webViewPanel);
+    return this.attachPreviewPanel(new PreviewPanel(uri, webViewPanel));
   }
 
   updateContent(previewPanel: PreviewPanel) : void {

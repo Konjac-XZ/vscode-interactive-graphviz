@@ -7,7 +7,7 @@
 /** imports */
 import { TextDecoder } from "text-encoding";
 import * as vscode from "vscode";
-import InteractiveWebviewGenerator from "./features/interactiveWebview";
+import InteractiveWebviewGenerator, { PreviewPanelState } from "./features/interactiveWebview";
 import PreviewPanel from "./features/previewPanel";
 import ColorProvider from "./language/ColorProvider";
 import DotCompletionItemProvider from "./language/CompletionItemProvider";
@@ -18,6 +18,12 @@ import * as settings from "./settings";
 
 function onActivate(context: vscode.ExtensionContext) {
   const graphvizView = new InteractiveWebviewGenerator(context);
+
+  context.subscriptions.push(vscode.window.registerWebviewPanelSerializer("graphvizPreview", {
+    async deserializeWebviewPanel(webviewPanel, state: PreviewPanelState | undefined) {
+      await graphvizView.restorePreviewPanel(webviewPanel, state);
+    },
+  }));
 
   /* Document Events */
 
