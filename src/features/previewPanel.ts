@@ -132,7 +132,7 @@ export default class PreviewPanel {
       return;
     }
 
-    if (!this.waitingForRendering && this.lastDotSource !== undefined) {
+    if (this.waitingForRendering === undefined && this.lastDotSource !== undefined) {
       this.waitingForRendering = this.lastDotSource;
     }
   }
@@ -256,7 +256,7 @@ export default class PreviewPanel {
       this.timeoutForWaiting = undefined;
     }
 
-    if (this.waitingForRendering) {
+    if (this.waitingForRendering !== undefined) {
       // if lock-on-active-rendering is enabled, and it is "locked",
       // return and wait to be called from onRenderFinished
       if (this.enableRenderLock && this.lockRender) {
