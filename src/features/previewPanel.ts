@@ -4,6 +4,11 @@
  *
 * */
 import * as vscode from "vscode";
+import {
+  GraphvizRenderOptions,
+  sanitizeGraphvizRenderOptions,
+} from "../graphviz/dotOptions";
+import { prepareGraphvizRender } from "../graphviz/render";
 import diagnosticCollection from "../language/diagnosticCollection";
 import * as settings from "../settings";
 import { log, showLog } from "../logger";
@@ -48,6 +53,8 @@ export default class PreviewPanel {
   renderProgressTimeout: number;
 
   private initialized: boolean;
+
+  private renderOptions: GraphvizRenderOptions;
 
   // eslint-disable-next-line no-unused-vars
   progressResolve?: (value?: unknown) => void;
@@ -95,6 +102,7 @@ export default class PreviewPanel {
     this.renderProgressTimeout = this.renderLockTimeout > 0 ? this.renderLockTimeout : 120000;
 
     this.initialized = false;
+    this.renderOptions = settings.configuredGraphvizRenderOptions();
   }
 
   public reveal(displayColumn: vscode.ViewColumn, preserveFocus?: boolean) {
@@ -130,6 +138,30 @@ export default class PreviewPanel {
 
   public getLatestDotSource() {
     return this.waitingForRendering ?? this.lastDotSource;
+  }
+
+  public getRenderOptions() {
+    return this.renderOptions;
+  }
+
+  public updateRenderOptions(options: Partial<GraphvizRenderOptions>) {
+    this.renderOptions = sanitizeGraphvizRenderOptions({
+      ...this.renderOptions,
+      ...options,
+      dot: {
+        ...this.renderOptions.dot,
+        ...options.dot,
+      },
+      view: {
+        ...this.renderOptions.view,
+        ...options.view,
+      },
+    });
+    log(`updateRenderOptions engine=${this.renderOptions.engine} dotPreset=${this.renderOptions.dot.densityPreset} viewMode=${this.renderOptions.view.mode}`);
+    const latestDotSource = this.getLatestDotSource();
+    if (latestDotSource !== undefined) {
+      this.requestRender(latestDotSource);
+    }
   }
 
   public prepareForWebviewReload(dotSrc?: string) {
@@ -278,10 +310,23 @@ export default class PreviewPanel {
     }
 
     // Send the message to the renderer
+    const preparedRender = prepareGraphvizRender(dotSrc, this.renderOptions);
+    this.renderOptions = preparedRender.options;
+    if (preparedRender.warning) {
+      vscode.window.showWarningMessage(
+        `Graphviz layout options could not be applied. Rendering the original DOT source instead. ${preparedRender.warning}`,
+      );
+    }
+
     log(`renderNow#${renderId} postMessage renderDot`);
     this.panel.webview.postMessage({
       command: "renderDot",
       value: dotSrc,
+      render: {
+        dotSrc: preparedRender.dotSource,
+        engine: preparedRender.options.engine,
+        options: preparedRender.options,
+      },
       search: this.search,
       title: this.panel.title,
       uri: this.uri?.toString(),
@@ -419,6 +464,7 @@ export default class PreviewPanel {
         transitionDelay: settings.extensionConfig().get("view.transitionDelay"),
         transitionaDuration: settings.extensionConfig().get("view.transitionDuration"),
         themeColors: settings.extensionConfig().get("view.themeColors"),
+        renderOptions: this.renderOptions,
       },
     });
     this.renderWaitingContent();

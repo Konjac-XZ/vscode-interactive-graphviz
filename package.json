@@ -149,6 +149,106 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Show the preview in VS Code's Theme Colors. (Experimental)"
+                },
+                "graphviz-interactive-preview.render.engine": {
+                    "type": "string",
+                    "enum": [
+                        "dot",
+                        "neato",
+                        "fdp",
+                        "circo",
+                        "osage",
+                        "patchwork",
+                        "twopi"
+                    ],
+                    "default": "dot",
+                    "description": "Default Graphviz layout engine for rendering DOT previews."
+                },
+                "graphviz-interactive-preview.render.dot.rankdir": {
+                    "type": "string",
+                    "enum": [
+                        "TB",
+                        "BT",
+                        "LR",
+                        "RL"
+                    ],
+                    "enumDescriptions": [
+                        "Top to bottom.",
+                        "Bottom to top.",
+                        "Left to right.",
+                        "Right to left."
+                    ],
+                    "default": "TB",
+                    "description": "Default direction for the dot layout engine."
+                },
+                "graphviz-interactive-preview.render.dot.densityPreset": {
+                    "type": "string",
+                    "enum": [
+                        "compact",
+                        "normal",
+                        "loose"
+                    ],
+                    "default": "normal",
+                    "description": "Default density preset for dot layout options."
+                },
+                "graphviz-interactive-preview.render.dot.ranksep": {
+                    "type": "number",
+                    "minimum": 0.2,
+                    "maximum": 2,
+                    "default": 0.7,
+                    "description": "Default distance between ranks for the dot layout engine."
+                },
+                "graphviz-interactive-preview.render.dot.nodesep": {
+                    "type": "number",
+                    "minimum": 0.05,
+                    "maximum": 1,
+                    "default": 0.25,
+                    "description": "Default distance between nodes on the same rank for the dot layout engine."
+                },
+                "graphviz-interactive-preview.render.dot.splines": {
+                    "type": [
+                        "boolean",
+                        "string"
+                    ],
+                    "enum": [
+                        true,
+                        false,
+                        "polyline",
+                        "ortho",
+                        "curved"
+                    ],
+                    "default": "polyline",
+                    "description": "Default edge routing style for the dot layout engine."
+                },
+                "graphviz-interactive-preview.render.dot.concentrate": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Default setting for merging shared edge paths in dense dot layouts."
+                },
+                "graphviz-interactive-preview.render.dot.nodeFontSize": {
+                    "type": "number",
+                    "minimum": 6,
+                    "maximum": 16,
+                    "default": 10,
+                    "description": "Default node label font size for injected dot layout attributes."
+                },
+                "graphviz-interactive-preview.render.dot.edgeArrowSize": {
+                    "type": "number",
+                    "minimum": 0.3,
+                    "maximum": 1.2,
+                    "default": 0.6,
+                    "description": "Default edge arrow size for injected dot layout attributes."
+                },
+                "graphviz-interactive-preview.view.mode": {
+                    "type": "string",
+                    "enum": [
+                        "actual-size",
+                        "fit-width",
+                        "fit-height",
+                        "fit-window"
+                    ],
+                    "default": "fit-window",
+                    "description": "Default SVG preview sizing mode."
                 }
             }
         }
@@ -200,7 +300,7 @@
         "test-compile": "tsc -p . --outDir out",
         "pretest": "npm run test-compile && npm run compile && npm run lint",
         "lint": "eslint src --ext ts",
-        "test": "node ./out/test/runTest.js",
+        "test": "mocha \"out/test/**/*.test.js\"",
         "build": "npm run vscode:prepublish && vsce package",
         "open-in-browser": "vscode-test-web --extensionDevelopmentPath=. ."
     }

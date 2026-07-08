@@ -18,6 +18,54 @@
             width: 100%
         }
 
+        body.view-actual-size #graph>svg {
+            position: static;
+            height: auto;
+            width: auto;
+        }
+
+        body.view-fit-width #graph>svg {
+            position: fixed;
+            left: 0px;
+            height: auto;
+            width: 100%;
+        }
+
+        body.view-fit-height #graph>svg {
+            position: fixed;
+            left: 0px;
+            height: 100%;
+            width: auto;
+        }
+
+        body.view-fit-window #graph>svg {
+            position: fixed;
+            left: 0px;
+            height: 100%;
+            width: 100%;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .dot-options {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            margin-left: 5px;
+            margin-bottom: 2px;
+            flex-wrap: wrap;
+        }
+
+        .dot-options vscode-text-field {
+            width: 76px;
+        }
+
+        .dot-options vscode-checkbox {
+            margin-left: 2px;
+        }
+
         .toolbar-item {
             color: var(--vscode-input-foreground);
             font-weight: normal;
@@ -171,14 +219,45 @@
             <vscode-option onclick="changeDirection('upstream')">Upstream</vscode-option>
             <vscode-option onclick="changeDirection('single')">Single</vscode-option>
         </vscode-dropdown>
-        <vscode-dropdown style="margin-left: 5px; margin-bottom: 2px;">
-            <vscode-option onclick="changeEngine('dot')">Dot</vscode-option>
-            <vscode-option onclick="changeEngine('circo')">Circo</vscode-option>
-            <vscode-option onclick="changeEngine('fdp')">FDP</vscode-option>
-            <vscode-option onclick="changeEngine('neato')">Neato</vscode-option>
-            <vscode-option onclick="changeEngine('osage')">Osage</vscode-option>
-            <vscode-option onclick="changeEngine('patchwork')">Patchwork</vscode-option>
-            <vscode-option onclick="changeEngine('twopi')">Twopi</vscode-option>
+        <vscode-dropdown id="engineSelect" style="margin-left: 5px; margin-bottom: 2px;" onchange="changeEngine(this.value)">
+            <vscode-option value="dot">Dot</vscode-option>
+            <vscode-option value="circo">Circo</vscode-option>
+            <vscode-option value="fdp">FDP</vscode-option>
+            <vscode-option value="neato">Neato</vscode-option>
+            <vscode-option value="osage">Osage</vscode-option>
+            <vscode-option value="patchwork">Patchwork</vscode-option>
+            <vscode-option value="twopi">Twopi</vscode-option>
+        </vscode-dropdown>
+        <div id="dotOptions" class="dot-options">
+            <vscode-dropdown id="rankdirSelect" aria-label="Direction" onchange="changeDotOption('rankdir', this.value)">
+                <vscode-option value="TB">Top to bottom</vscode-option>
+                <vscode-option value="BT">Bottom to top</vscode-option>
+                <vscode-option value="LR">Left to right</vscode-option>
+                <vscode-option value="RL">Right to left</vscode-option>
+            </vscode-dropdown>
+            <vscode-dropdown id="densityPresetSelect" aria-label="Density" onchange="changeDensityPreset(this.value)">
+                <vscode-option value="compact">Compact</vscode-option>
+                <vscode-option value="normal">Normal</vscode-option>
+                <vscode-option value="loose">Loose</vscode-option>
+            </vscode-dropdown>
+            <vscode-dropdown id="splinesSelect" aria-label="Edge style" onchange="changeDotOption('splines', parseSplinesValue(this.value))">
+                <vscode-option value="true">Curves</vscode-option>
+                <vscode-option value="false">Lines</vscode-option>
+                <vscode-option value="polyline">Polyline</vscode-option>
+                <vscode-option value="ortho">Orthogonal</vscode-option>
+                <vscode-option value="curved">Alternate curves</vscode-option>
+            </vscode-dropdown>
+            <vscode-checkbox id="concentrateInput" onchange="changeDotOption('concentrate', this.checked)">Merge</vscode-checkbox>
+            <vscode-text-field id="nodeFontSizeInput" type="number" min="6" max="16" step="1" aria-label="Node font size" onchange="changeNumberOption('nodeFontSize', this.value)">Font</vscode-text-field>
+            <vscode-text-field id="ranksepInput" type="number" min="0.2" max="2" step="0.1" aria-label="Rank separation" onchange="changeNumberOption('ranksep', this.value)">Rank</vscode-text-field>
+            <vscode-text-field id="nodesepInput" type="number" min="0.05" max="1" step="0.05" aria-label="Node separation" onchange="changeNumberOption('nodesep', this.value)">Node</vscode-text-field>
+            <vscode-text-field id="edgeArrowSizeInput" type="number" min="0.3" max="1.2" step="0.1" aria-label="Arrow size" onchange="changeNumberOption('edgeArrowSize', this.value)">Arrow</vscode-text-field>
+        </div>
+        <vscode-dropdown id="viewModeSelect" style="margin-left: 5px; margin-bottom: 2px;" aria-label="View mode" onchange="changeViewMode(this.value)">
+            <vscode-option value="fit-window">Fit window</vscode-option>
+            <vscode-option value="fit-width">Fit width</vscode-option>
+            <vscode-option value="fit-height">Fit height</vscode-option>
+            <vscode-option value="actual-size">Actual size</vscode-option>
         </vscode-dropdown>
     </div>
 
@@ -222,7 +301,25 @@
         var viewConfig;
 
         // currently selected graphviz render engine
-        var selectedEngine = savedState.selectedEngine || "dot";
+        var selectedEngine = savedState.renderOptions && savedState.renderOptions.engine
+            ? savedState.renderOptions.engine
+            : savedState.selectedEngine || "dot";
+        var renderOptions = savedState.renderOptions || {
+            engine: selectedEngine,
+            dot: {
+                rankdir: "TB",
+                ranksep: 0.7,
+                nodesep: 0.25,
+                splines: "polyline",
+                concentrate: false,
+                nodeFontSize: 10,
+                edgeArrowSize: 0.6,
+                densityPreset: "normal"
+            },
+            view: {
+                mode: "fit-window"
+            }
+        };
         var lastRenderedEngine;
         var isRendering = false;
         var pendingRenderRequest;
@@ -251,6 +348,7 @@
         function persistState(state) {
             vscode.setState(Object.assign({}, vscode.getState() || {}, state, {
                 selectedEngine: selectedEngine,
+                renderOptions: renderOptions,
             }));
         }
 
@@ -325,10 +423,137 @@
                 return;
             }
             selectedEngine = newEngine;
-            persistState({});
-            if (vsCodeMessage) {
-                render(vsCodeMessage.value, { engineChanged: true, notifyExtension: false });
+            renderOptions.engine = newEngine;
+            updateRenderControls();
+            postRenderOptionsChanged();
+        }
+
+        function parseSplinesValue(value) {
+            if (value === "true") {
+                return true;
             }
+            if (value === "false") {
+                return false;
+            }
+            return value;
+        }
+
+        function splinesToControlValue(value) {
+            if (value === true) {
+                return "true";
+            }
+            if (value === false) {
+                return "false";
+            }
+            return value;
+        }
+
+        function changeDotOption(name, value) {
+            renderOptions.dot[name] = value;
+            postRenderOptionsChanged();
+        }
+
+        function changeNumberOption(name, value) {
+            renderOptions.dot[name] = Number(value);
+            postRenderOptionsChanged();
+        }
+
+        function applyDensityPresetValues(preset) {
+            const presets = {
+                compact: {
+                    ranksep: 0.4,
+                    nodesep: 0.12,
+                    nodeFontSize: 8,
+                    edgeArrowSize: 0.5,
+                    concentrate: true
+                },
+                normal: {
+                    ranksep: 0.7,
+                    nodesep: 0.25,
+                    nodeFontSize: 10,
+                    edgeArrowSize: 0.6,
+                    concentrate: false
+                },
+                loose: {
+                    ranksep: 1.0,
+                    nodesep: 0.4,
+                    nodeFontSize: 11,
+                    edgeArrowSize: 0.7,
+                    concentrate: false
+                }
+            };
+
+            renderOptions.dot = Object.assign({}, renderOptions.dot, presets[preset] || presets.normal, {
+                densityPreset: preset
+            });
+        }
+
+        function changeDensityPreset(preset) {
+            applyDensityPresetValues(preset);
+            updateRenderControls();
+            postRenderOptionsChanged();
+        }
+
+        function changeViewMode(mode) {
+            renderOptions.view.mode = mode;
+            applyViewMode(mode);
+            postRenderOptionsChanged();
+        }
+
+        function postRenderOptionsChanged() {
+            persistState({});
+            vscode.postMessage({
+                command: "renderOptionsChanged",
+                value: {
+                    options: renderOptions
+                }
+            });
+        }
+
+        function setDropdownValue(id, value) {
+            const element = document.getElementById(id);
+            if (element) {
+                element.value = value;
+            }
+        }
+
+        function setTextFieldValue(id, value) {
+            const element = document.getElementById(id);
+            if (element) {
+                element.value = String(value);
+            }
+        }
+
+        function applyViewMode(mode) {
+            document.body.classList.remove("view-actual-size", "view-fit-width", "view-fit-height", "view-fit-window");
+            document.body.classList.add(`view-${mode || "fit-window"}`);
+            if (mode !== "actual-size") {
+                reset();
+            }
+        }
+
+        function updateRenderControls() {
+            setDropdownValue("engineSelect", selectedEngine);
+            setDropdownValue("rankdirSelect", renderOptions.dot.rankdir);
+            setDropdownValue("densityPresetSelect", renderOptions.dot.densityPreset);
+            setDropdownValue("splinesSelect", splinesToControlValue(renderOptions.dot.splines));
+            setDropdownValue("viewModeSelect", renderOptions.view.mode);
+            setTextFieldValue("nodeFontSizeInput", renderOptions.dot.nodeFontSize);
+            setTextFieldValue("ranksepInput", renderOptions.dot.ranksep);
+            setTextFieldValue("nodesepInput", renderOptions.dot.nodesep);
+            setTextFieldValue("edgeArrowSizeInput", renderOptions.dot.edgeArrowSize);
+
+            const concentrateInput = document.getElementById("concentrateInput");
+            if (concentrateInput) {
+                concentrateInput.checked = !!renderOptions.dot.concentrate;
+            }
+
+            const dotOptions = document.getElementById("dotOptions");
+            if (dotOptions) {
+                dotOptions.classList.toggle("hidden", selectedEngine !== "dot");
+            }
+
+            applyViewMode(renderOptions.view.mode);
         }
 
         function toggleRegex() {
@@ -467,6 +692,7 @@
                         svgChars: svg.length
                     });
                     gv.renderSvg(svg);
+                    applyViewMode(request.viewMode);
                     postRenderLog("svg-index-finished");
                     setupWheelInteractions();
                     postRenderLog("wheel-setup-finished");
@@ -504,7 +730,8 @@
         function render(dotSrc, options) {
             const request = {
                 dotSrc: dotSrc,
-                engine: selectedEngine,
+                engine: options && options.engine ? options.engine : selectedEngine,
+                viewMode: options && options.viewMode ? options.viewMode : renderOptions.view.mode,
                 engineChanged: options && options.engineChanged,
                 notifyExtension: !options || options.notifyExtension !== false
             };
@@ -659,16 +886,35 @@
             switch (message.command) {
                 case 'renderDot':
                     vsCodeMessage = message;
+                    if (message.render && message.render.options) {
+                        renderOptions = message.render.options;
+                        selectedEngine = renderOptions.engine;
+                    } else {
+                        renderOptions.engine = selectedEngine;
+                    }
+                    updateRenderControls();
                     persistState({
                         content: message.value,
                         search: message.search,
                         title: message.title,
                         uri: message.uri,
+                        renderOptions: renderOptions,
                     });
-                    render(message.value);
+                    render(
+                        message.render && message.render.dotSrc ? message.render.dotSrc : message.value,
+                        {
+                            engine: message.render && message.render.engine ? message.render.engine : selectedEngine,
+                            viewMode: renderOptions.view.mode
+                        }
+                    );
                     break;
                 case 'setConfig':
                     viewConfig = message.value;
+                    if (viewConfig.renderOptions) {
+                        renderOptions = viewConfig.renderOptions;
+                        selectedEngine = renderOptions.engine;
+                        updateRenderControls();
+                    }
                     if (viewConfig.themeColors)
                         $("#graph").addClass("vscodeTheme");
                     else

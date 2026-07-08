@@ -9,6 +9,7 @@ import * as vscode from "vscode";
 import { Utils } from "vscode-uri";
 import { TextEncoder } from "text-encoding";
 import { isObject } from "lodash";
+import { GraphvizRenderOptions } from "../graphviz/dotOptions";
 import PreviewPanel from "./previewPanel";
 import prepareHTML from "../prepareHTML";
 import { log } from "../logger";
@@ -227,7 +228,12 @@ export default class InteractiveWebviewGenerator {
     previewPanel: PreviewPanel,
     message: {
       command: string;
-      value: { err: any; type: string; data: string; };
+      value: {
+        data: string;
+        err: any;
+        options?: Partial<GraphvizRenderOptions>;
+        type: string;
+      };
     },
   ) {
     console.log(`Message received from the webview: ${message.command}`);
@@ -242,6 +248,9 @@ export default class InteractiveWebviewGenerator {
       break;
     case "onPageLoaded":
       previewPanel.onPageLoaded();
+      break;
+    case "renderOptionsChanged":
+      previewPanel.updateRenderOptions(message.value.options ?? {});
       break;
     case "message":
       if (message.value.type === "error") {
