@@ -9,7 +9,6 @@
         body {
             margin: 0;
             padding: 0;
-            overflow: auto;
         }
 
         #graph>svg {
@@ -50,37 +49,13 @@
             display: none;
         }
 
-        .topbar {
-            display: flex;
-            align-items: center;
-            box-sizing: border-box;
-            gap: 5px;
-            margin: 0;
-            min-height: 32px;
-            min-width: max-content;
-            padding: 3px 6px;
-            width: max-content;
-        }
-
-        .topbar-actions {
-            display: flex;
-            align-items: center;
-            gap: 2px;
-            height: 26px;
-        }
-
-        .topbar vscode-dropdown,
-        .topbar vscode-text-field,
-        .topbar vscode-checkbox {
-            margin: 0;
-        }
-
         .dot-options {
             display: flex;
             align-items: center;
             gap: 5px;
-            flex-wrap: nowrap;
-            margin: 0;
+            margin-left: 5px;
+            margin-bottom: 2px;
+            flex-wrap: wrap;
         }
 
         .dot-options vscode-text-field {
@@ -88,7 +63,7 @@
         }
 
         .dot-options vscode-checkbox {
-            min-width: 68px;
+            margin-left: 2px;
         }
 
         .toolbar-item {
@@ -217,8 +192,8 @@
 </head>
 
 <body>
-    <div class="topbar">
-        <div class="topbar-actions">
+    <div style="display: flex; margin-left: 3px; margin-top: 3px;">
+        <div style="height: 25px; display: flex; align-items: center; margin-right: 3px;">
             <vscode-button id="toolbar" appearance="icon" aria-label="Save Graph">
                 <span class="codicon codicon-save"></span>
             </vscode-button>
@@ -238,13 +213,13 @@
                 <span class="codicon codicon-settings"></span>
             </vscode-option>
         </vscode-text-field>
-        <vscode-dropdown>
+        <vscode-dropdown style="margin-left: 5px; margin-bottom: 2px;">
             <vscode-option onclick="changeDirection('bidirectional')">Bidirectional</vscode-option>
             <vscode-option onclick="changeDirection('downstream')">Downstream</vscode-option>
             <vscode-option onclick="changeDirection('upstream')">Upstream</vscode-option>
             <vscode-option onclick="changeDirection('single')">Single</vscode-option>
         </vscode-dropdown>
-        <vscode-dropdown id="engineSelect" onchange="changeEngine(this.value)">
+        <vscode-dropdown id="engineSelect" style="margin-left: 5px; margin-bottom: 2px;" onchange="changeEngine(this.value)">
             <vscode-option value="dot">Dot</vscode-option>
             <vscode-option value="circo">Circo</vscode-option>
             <vscode-option value="fdp">FDP</vscode-option>
@@ -278,7 +253,7 @@
             <vscode-text-field id="nodesepInput" type="number" min="0.05" max="1" step="0.05" placeholder="Node" title="Node separation" aria-label="Node separation" onchange="changeNumberOption('nodesep', this.value)"></vscode-text-field>
             <vscode-text-field id="edgeArrowSizeInput" type="number" min="0.3" max="1.2" step="0.1" placeholder="Arrow" title="Arrow size" aria-label="Arrow size" onchange="changeNumberOption('edgeArrowSize', this.value)"></vscode-text-field>
         </div>
-        <vscode-dropdown id="viewModeSelect" aria-label="View mode" onchange="changeViewMode(this.value)">
+        <vscode-dropdown id="viewModeSelect" style="margin-left: 5px; margin-bottom: 2px;" aria-label="View mode" onchange="changeViewMode(this.value)">
             <vscode-option value="fit-window">Fit window</vscode-option>
             <vscode-option value="fit-width">Fit width</vscode-option>
             <vscode-option value="fit-height">Fit height</vscode-option>
@@ -349,7 +324,6 @@
         var isRendering = false;
         var pendingRenderRequest;
         var minimapViewportFrame;
-        const maxMinimapElements = 2500;
 
         // Object for saving the current Graphviz SVG indexes and interaction helpers.
         var gv = createGraphvizCore("#graph");
@@ -846,12 +820,6 @@
             const mainSvg = getMainSvg();
             const mainGraph = getMainGraphGroup();
             if (!mainSvg || !mainGraph) {
-                $("#minimap").hide().empty();
-                return;
-            }
-
-            if (mainGraph.querySelectorAll("*").length > maxMinimapElements) {
-                gv.on("zoom.minimap", null);
                 $("#minimap").hide().empty();
                 return;
             }
