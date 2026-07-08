@@ -9,6 +9,7 @@
         body {
             margin: 0;
             padding: 0;
+            overflow: auto;
         }
 
         #graph>svg {
@@ -49,21 +50,45 @@
             display: none;
         }
 
+        .topbar {
+            display: flex;
+            align-items: center;
+            box-sizing: border-box;
+            gap: 5px;
+            margin: 0;
+            min-height: 32px;
+            min-width: max-content;
+            padding: 3px 6px;
+            width: max-content;
+        }
+
+        .topbar-actions {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            height: 26px;
+        }
+
+        .topbar vscode-dropdown,
+        .topbar vscode-text-field,
+        .topbar vscode-checkbox {
+            margin: 0;
+        }
+
         .dot-options {
             display: flex;
             align-items: center;
             gap: 5px;
-            margin-left: 5px;
-            margin-bottom: 2px;
-            flex-wrap: wrap;
+            flex-wrap: nowrap;
+            margin: 0;
         }
 
         .dot-options vscode-text-field {
-            width: 76px;
+            width: 82px;
         }
 
         .dot-options vscode-checkbox {
-            margin-left: 2px;
+            min-width: 68px;
         }
 
         .toolbar-item {
@@ -192,8 +217,8 @@
 </head>
 
 <body>
-    <div style="display: flex; margin-left: 3px; margin-top: 3px;">
-        <div style="height: 25px; display: flex; align-items: center; margin-right: 3px;">
+    <div class="topbar">
+        <div class="topbar-actions">
             <vscode-button id="toolbar" appearance="icon" aria-label="Save Graph">
                 <span class="codicon codicon-save"></span>
             </vscode-button>
@@ -213,13 +238,13 @@
                 <span class="codicon codicon-settings"></span>
             </vscode-option>
         </vscode-text-field>
-        <vscode-dropdown style="margin-left: 5px; margin-bottom: 2px;">
+        <vscode-dropdown>
             <vscode-option onclick="changeDirection('bidirectional')">Bidirectional</vscode-option>
             <vscode-option onclick="changeDirection('downstream')">Downstream</vscode-option>
             <vscode-option onclick="changeDirection('upstream')">Upstream</vscode-option>
             <vscode-option onclick="changeDirection('single')">Single</vscode-option>
         </vscode-dropdown>
-        <vscode-dropdown id="engineSelect" style="margin-left: 5px; margin-bottom: 2px;" onchange="changeEngine(this.value)">
+        <vscode-dropdown id="engineSelect" onchange="changeEngine(this.value)">
             <vscode-option value="dot">Dot</vscode-option>
             <vscode-option value="circo">Circo</vscode-option>
             <vscode-option value="fdp">FDP</vscode-option>
@@ -248,12 +273,12 @@
                 <vscode-option value="curved">Alternate curves</vscode-option>
             </vscode-dropdown>
             <vscode-checkbox id="concentrateInput" onchange="changeDotOption('concentrate', this.checked)">Merge</vscode-checkbox>
-            <vscode-text-field id="nodeFontSizeInput" type="number" min="6" max="16" step="1" aria-label="Node font size" onchange="changeNumberOption('nodeFontSize', this.value)">Font</vscode-text-field>
-            <vscode-text-field id="ranksepInput" type="number" min="0.2" max="2" step="0.1" aria-label="Rank separation" onchange="changeNumberOption('ranksep', this.value)">Rank</vscode-text-field>
-            <vscode-text-field id="nodesepInput" type="number" min="0.05" max="1" step="0.05" aria-label="Node separation" onchange="changeNumberOption('nodesep', this.value)">Node</vscode-text-field>
-            <vscode-text-field id="edgeArrowSizeInput" type="number" min="0.3" max="1.2" step="0.1" aria-label="Arrow size" onchange="changeNumberOption('edgeArrowSize', this.value)">Arrow</vscode-text-field>
+            <vscode-text-field id="nodeFontSizeInput" type="number" min="6" max="16" step="1" placeholder="Font" title="Node font size" aria-label="Node font size" onchange="changeNumberOption('nodeFontSize', this.value)"></vscode-text-field>
+            <vscode-text-field id="ranksepInput" type="number" min="0.2" max="2" step="0.1" placeholder="Rank" title="Rank separation" aria-label="Rank separation" onchange="changeNumberOption('ranksep', this.value)"></vscode-text-field>
+            <vscode-text-field id="nodesepInput" type="number" min="0.05" max="1" step="0.05" placeholder="Node" title="Node separation" aria-label="Node separation" onchange="changeNumberOption('nodesep', this.value)"></vscode-text-field>
+            <vscode-text-field id="edgeArrowSizeInput" type="number" min="0.3" max="1.2" step="0.1" placeholder="Arrow" title="Arrow size" aria-label="Arrow size" onchange="changeNumberOption('edgeArrowSize', this.value)"></vscode-text-field>
         </div>
-        <vscode-dropdown id="viewModeSelect" style="margin-left: 5px; margin-bottom: 2px;" aria-label="View mode" onchange="changeViewMode(this.value)">
+        <vscode-dropdown id="viewModeSelect" aria-label="View mode" onchange="changeViewMode(this.value)">
             <vscode-option value="fit-window">Fit window</vscode-option>
             <vscode-option value="fit-width">Fit width</vscode-option>
             <vscode-option value="fit-height">Fit height</vscode-option>
