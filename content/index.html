@@ -11,6 +11,17 @@
             padding: 0;
         }
 
+        body.drag-select-disabled,
+        #graph,
+        #graph svg,
+        #graph svg text,
+        #minimap,
+        #minimap svg,
+        #minimap svg text {
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
         #graph>svg {
             position: fixed;
             left: 0px;
@@ -480,6 +491,30 @@
             scheduleMinimapViewportUpdate();
             gv.highlight(); // reset node selection on reset
             currentSelection = [];
+        }
+
+        function clearDocumentSelection() {
+            const selection = window.getSelection ? window.getSelection() : undefined;
+            if (selection && !selection.isCollapsed) {
+                selection.removeAllRanges();
+            }
+        }
+
+        function suppressDragSelection() {
+            document.body.classList.add("drag-select-disabled");
+            clearDocumentSelection();
+        }
+
+        function restoreDragSelection() {
+            document.body.classList.remove("drag-select-disabled");
+            clearDocumentSelection();
+        }
+
+        function preventDragSelectionEvent(event) {
+            if (document.body.classList.contains("drag-select-disabled")) {
+                event.preventDefault();
+                clearDocumentSelection();
+            }
         }
 
         function normalizeWheelDelta(event, axis) {
@@ -1140,6 +1175,27 @@
             scheduleMinimapViewportUpdate();
         }
 
+        function zoomMinimapViewport(event) {
+            const mainSvg = getMainSvg();
+            const zoomBehavior = gv.zoomBehavior();
+            const zoomSelection = gv.zoomSelection();
+            if (!mainSvg || !zoomBehavior || !zoomSelection) {
+                return;
+            }
+
+            const bounds = mainSvg.getBoundingClientRect();
+            const svgCenter = getSvgPointFromClient(
+                mainSvg,
+                bounds.left + bounds.width / 2,
+                bounds.top + bounds.height / 2
+            );
+            const delta = normalizeWheelDelta(event, "y");
+            const scale = Math.pow(2, -delta * 0.002);
+
+            zoomBehavior.scaleBy(zoomSelection, scale, [svgCenter.x, svgCenter.y], event);
+            scheduleMinimapViewportUpdate();
+        }
+
         /** events **/
         window.addEventListener('message', event => {
 
@@ -1383,7 +1439,16 @@
             hideOnClick: true
         });
 
+        $("#graph").on("mousedown selectstart", function (event) {
+            if (event.type === "mousedown") {
+                suppressDragSelection();
+            }
+            event.preventDefault();
+        });
+
         $("#minimap").on("mousedown", function (event) {
+            suppressDragSelection();
+
             if (event.target && event.target.id === "minimap-resize-handle") {
                 startMinimapResize(event);
                 event.preventDefault();
@@ -1396,6 +1461,13 @@
             event.preventDefault();
         });
 
+        $("#minimap").on("wheel", function (event) {
+            const wheelEvent = event.originalEvent || event;
+            event.preventDefault();
+            event.stopPropagation();
+            zoomMinimapViewport(wheelEvent);
+        });
+
         $(document).on("mousemove", function (event) {
             if (minimapResizeState) {
                 resizeMinimap(event);
@@ -1405,6 +1477,7 @@
 
             if (isDraggingMinimap) {
                 panToMinimapPoint(event.clientX, event.clientY);
+                event.preventDefault();
             }
         });
 
@@ -1414,7 +1487,11 @@
             }
             minimapResizeState = undefined;
             isDraggingMinimap = false;
+            restoreDragSelection();
         });
+
+        $(document).on("selectstart dragstart", preventDragSelectionEvent);
+        $(window).on("blur mouseup", restoreDragSelection);
 
         window.addEventListener("resize", function () {
             applyMinimapSize();
