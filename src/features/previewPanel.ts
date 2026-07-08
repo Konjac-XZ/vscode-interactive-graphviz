@@ -458,6 +458,9 @@ export default class PreviewPanel {
      */
   public onPageLoaded() {
     log(`onPageLoaded(uri=${this.uri?.toString() ?? "none"}) waiting=${this.waitingForRendering !== undefined} last=${this.lastDotSource !== undefined}`);
+    if (this.waitingForRendering === undefined && this.lastDotSource !== undefined) {
+      this.waitingForRendering = this.lastDotSource;
+    }
     this.initialized = true;
     this.panel.webview.postMessage({
       command: "setConfig",
