@@ -251,15 +251,37 @@ function createGraphvizCore(containerSelector) {
     return collectLinked(getElementName(node), "downstream", includeEdges, new Set());
   }
 
+  function diagnostics() {
+    const svg = getMainSvg();
+    const graph = getMainGraphGroup();
+    const zoom = getZoomLayer();
+
+    return {
+      hasContainer: !!container,
+      containerChildren: container ? container.children.length : 0,
+      containerHtmlLength: container ? container.innerHTML.length : 0,
+      hasSvg: !!svg,
+      svgChildren: svg ? svg.children.length : 0,
+      hasGraph: !!graph,
+      hasZoomLayer: !!zoom,
+      hasZoomBehavior: !!zoomBehavior,
+      hasZoomSelection: !!zoomSelection,
+      nodes: $nodes.length,
+      edges: $edges.length,
+      clusters: $clusters.length,
+    };
+  }
+
   return {
     renderSvg(svg) {
       if (!container) {
-        return;
+        return diagnostics();
       }
 
       container.innerHTML = svg;
       indexSvg();
       setupZoom();
+      return diagnostics();
     },
     resetZoom,
     getMainSvg,
@@ -300,5 +322,6 @@ function createGraphvizCore(containerSelector) {
     linkedTo,
     linkedFrom,
     highlight,
+    diagnostics,
   };
 }

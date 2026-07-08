@@ -49,13 +49,47 @@
             display: none;
         }
 
-        .dot-options {
+        .topbar-actions {
             display: flex;
             align-items: center;
+            height: 28px;
+            margin-right: 3px;
+        }
+
+        .toolbar-control {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            justify-content: flex-end;
+            margin-left: 5px;
+            margin-bottom: 2px;
+        }
+
+        .toolbar-control-label {
+            color: var(--vscode-descriptionForeground);
+            font-size: 10px;
+            line-height: 12px;
+            min-height: 12px;
+            white-space: nowrap;
+        }
+
+        .toolbar-control vscode-dropdown,
+        .toolbar-control vscode-text-field {
+            margin: 0;
+        }
+
+        .toolbar-control.search-control {
+            margin-left: 0;
+            min-width: 190px;
+        }
+
+        .dot-options {
+            display: flex;
+            align-items: flex-end;
             gap: 5px;
             margin-left: 5px;
             margin-bottom: 2px;
-            flex-wrap: wrap;
+            flex-wrap: nowrap;
         }
 
         .dot-options vscode-text-field {
@@ -64,6 +98,12 @@
 
         .dot-options vscode-checkbox {
             margin-left: 2px;
+        }
+
+        #topbar {
+            align-items: flex-end;
+            position: relative;
+            z-index: 20;
         }
 
         .toolbar-item {
@@ -147,16 +187,36 @@
             height: min(18vw, 160px);
             min-width: 140px;
             min-height: 96px;
-            max-width: 260px;
-            max-height: 190px;
-            z-index: 10;
+            z-index: 1;
             display: none;
             overflow: hidden;
             background: var(--vscode-editor-background);
             border: 1px solid var(--vscode-panel-border, var(--vscode-input-border));
-            box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
+            box-shadow: none;
             opacity: .92;
             cursor: pointer;
+        }
+
+        #minimap-resize-handle {
+            position: absolute;
+            left: 0;
+            bottom: 0;
+            width: 18px;
+            height: 18px;
+            cursor: nesw-resize;
+            z-index: 1;
+        }
+
+        #minimap-resize-handle::before {
+            content: "";
+            position: absolute;
+            left: 4px;
+            bottom: 4px;
+            width: 8px;
+            height: 8px;
+            border-left: 2px solid var(--vscode-focusBorder, #007acc);
+            border-bottom: 2px solid var(--vscode-focusBorder, #007acc);
+            opacity: .85;
         }
 
         #minimap svg {
@@ -192,8 +252,8 @@
 </head>
 
 <body>
-    <div style="display: flex; margin-left: 3px; margin-top: 3px;">
-        <div style="height: 25px; display: flex; align-items: center; margin-right: 3px;">
+    <div id="topbar" style="display: flex; margin-left: 3px; margin-top: 3px;">
+        <div class="topbar-actions">
             <vscode-button id="toolbar" appearance="icon" aria-label="Save Graph">
                 <span class="codicon codicon-save"></span>
             </vscode-button>
@@ -201,64 +261,100 @@
                 <span class="codicon codicon-refresh"></span>
             </vscode-button>
         </div>
-        <vscode-text-field placeholder="Search ..." id="searchInput">
-            <span slot="start" class="codicon codicon-search"></span>
-            <vscode-option slot="end" onclick="toggleCase()" id="search_case_sensitive">
-                <span class="codicon codicon-case-sensitive"></span>
-            </vscode-option>
-            <vscode-option slot="end" onclick="toggleRegex()" id="search_regexbutton">
-                <span class="codicon codicon-regex"></span>
-            </vscode-option>
-            <vscode-option slot="end" id="searchOptionButton">
-                <span class="codicon codicon-settings"></span>
-            </vscode-option>
-        </vscode-text-field>
-        <vscode-dropdown style="margin-left: 5px; margin-bottom: 2px;">
-            <vscode-option onclick="changeDirection('bidirectional')">Bidirectional</vscode-option>
-            <vscode-option onclick="changeDirection('downstream')">Downstream</vscode-option>
-            <vscode-option onclick="changeDirection('upstream')">Upstream</vscode-option>
-            <vscode-option onclick="changeDirection('single')">Single</vscode-option>
-        </vscode-dropdown>
-        <vscode-dropdown id="engineSelect" style="margin-left: 5px; margin-bottom: 2px;" onchange="changeEngine(this.value)">
-            <vscode-option value="dot">Dot</vscode-option>
-            <vscode-option value="circo">Circo</vscode-option>
-            <vscode-option value="fdp">FDP</vscode-option>
-            <vscode-option value="neato">Neato</vscode-option>
-            <vscode-option value="osage">Osage</vscode-option>
-            <vscode-option value="patchwork">Patchwork</vscode-option>
-            <vscode-option value="twopi">Twopi</vscode-option>
-        </vscode-dropdown>
+        <label class="toolbar-control search-control">
+            <span class="toolbar-control-label">Search graph elements</span>
+            <vscode-text-field placeholder="Search ..." id="searchInput">
+                <span slot="start" class="codicon codicon-search"></span>
+                <vscode-option slot="end" onclick="toggleCase()" id="search_case_sensitive">
+                    <span class="codicon codicon-case-sensitive"></span>
+                </vscode-option>
+                <vscode-option slot="end" onclick="toggleRegex()" id="search_regexbutton">
+                    <span class="codicon codicon-regex"></span>
+                </vscode-option>
+                <vscode-option slot="end" id="searchOptionButton">
+                    <span class="codicon codicon-settings"></span>
+                </vscode-option>
+            </vscode-text-field>
+        </label>
+        <label class="toolbar-control">
+            <span class="toolbar-control-label">Trace direction</span>
+            <vscode-dropdown>
+                <vscode-option onclick="changeDirection('bidirectional')">Bidirectional</vscode-option>
+                <vscode-option onclick="changeDirection('downstream')">Downstream</vscode-option>
+                <vscode-option onclick="changeDirection('upstream')">Upstream</vscode-option>
+                <vscode-option onclick="changeDirection('single')">Single</vscode-option>
+            </vscode-dropdown>
+        </label>
+        <label class="toolbar-control">
+            <span class="toolbar-control-label">Graphviz engine</span>
+            <vscode-dropdown id="engineSelect" onchange="changeEngine(this.value)">
+                <vscode-option value="dot">Dot</vscode-option>
+                <vscode-option value="circo">Circo</vscode-option>
+                <vscode-option value="fdp">FDP</vscode-option>
+                <vscode-option value="neato">Neato</vscode-option>
+                <vscode-option value="osage">Osage</vscode-option>
+                <vscode-option value="patchwork">Patchwork</vscode-option>
+                <vscode-option value="twopi">Twopi</vscode-option>
+            </vscode-dropdown>
+        </label>
         <div id="dotOptions" class="dot-options">
-            <vscode-dropdown id="rankdirSelect" aria-label="Direction" onchange="changeDotOption('rankdir', this.value)">
-                <vscode-option value="TB">Top to bottom</vscode-option>
-                <vscode-option value="BT">Bottom to top</vscode-option>
-                <vscode-option value="LR">Left to right</vscode-option>
-                <vscode-option value="RL">Right to left</vscode-option>
-            </vscode-dropdown>
-            <vscode-dropdown id="densityPresetSelect" aria-label="Density" onchange="changeDensityPreset(this.value)">
-                <vscode-option value="compact">Compact</vscode-option>
-                <vscode-option value="normal">Normal</vscode-option>
-                <vscode-option value="loose">Loose</vscode-option>
-            </vscode-dropdown>
-            <vscode-dropdown id="splinesSelect" aria-label="Edge style" onchange="changeDotOption('splines', parseSplinesValue(this.value))">
-                <vscode-option value="true">Curves</vscode-option>
-                <vscode-option value="false">Lines</vscode-option>
-                <vscode-option value="polyline">Polyline</vscode-option>
-                <vscode-option value="ortho">Orthogonal</vscode-option>
-                <vscode-option value="curved">Alternate curves</vscode-option>
-            </vscode-dropdown>
-            <vscode-checkbox id="concentrateInput" onchange="changeDotOption('concentrate', this.checked)">Merge</vscode-checkbox>
-            <vscode-text-field id="nodeFontSizeInput" type="number" min="6" max="16" step="1" placeholder="Font" title="Node font size" aria-label="Node font size" onchange="changeNumberOption('nodeFontSize', this.value)"></vscode-text-field>
-            <vscode-text-field id="ranksepInput" type="number" min="0.2" max="2" step="0.1" placeholder="Rank" title="Rank separation" aria-label="Rank separation" onchange="changeNumberOption('ranksep', this.value)"></vscode-text-field>
-            <vscode-text-field id="nodesepInput" type="number" min="0.05" max="1" step="0.05" placeholder="Node" title="Node separation" aria-label="Node separation" onchange="changeNumberOption('nodesep', this.value)"></vscode-text-field>
-            <vscode-text-field id="edgeArrowSizeInput" type="number" min="0.3" max="1.2" step="0.1" placeholder="Arrow" title="Arrow size" aria-label="Arrow size" onchange="changeNumberOption('edgeArrowSize', this.value)"></vscode-text-field>
+            <label id="rankdirControl" class="toolbar-control dot-option">
+                <span class="toolbar-control-label">Layout direction</span>
+                <vscode-dropdown id="rankdirSelect" aria-label="Layout direction" onchange="changeDotOption('rankdir', this.value)">
+                    <vscode-option value="TB">Top to bottom</vscode-option>
+                    <vscode-option value="BT">Bottom to top</vscode-option>
+                    <vscode-option value="LR">Left to right</vscode-option>
+                    <vscode-option value="RL">Right to left</vscode-option>
+                </vscode-dropdown>
+            </label>
+            <label id="densityPresetControl" class="toolbar-control dot-option">
+                <span class="toolbar-control-label">Density preset</span>
+                <vscode-dropdown id="densityPresetSelect" aria-label="Density preset" onchange="changeDensityPreset(this.value)">
+                    <vscode-option value="compact">Compact</vscode-option>
+                    <vscode-option value="normal">Normal</vscode-option>
+                    <vscode-option value="loose">Loose</vscode-option>
+                </vscode-dropdown>
+            </label>
+            <label id="splinesControl" class="toolbar-control dot-option">
+                <span class="toolbar-control-label">Edge routing</span>
+                <vscode-dropdown id="splinesSelect" aria-label="Edge routing" onchange="changeDotOption('splines', parseSplinesValue(this.value))">
+                    <vscode-option value="true">Curves</vscode-option>
+                    <vscode-option value="false">Lines</vscode-option>
+                    <vscode-option value="polyline">Polyline</vscode-option>
+                    <vscode-option value="ortho">Orthogonal</vscode-option>
+                    <vscode-option value="curved">Alternate curves</vscode-option>
+                </vscode-dropdown>
+            </label>
+            <label id="concentrateControl" class="toolbar-control dot-option">
+                <span class="toolbar-control-label">Merge shared edges</span>
+                <vscode-checkbox id="concentrateInput" onchange="changeDotOption('concentrate', this.checked)">Merge</vscode-checkbox>
+            </label>
+            <label id="nodeFontSizeControl" class="toolbar-control dot-option">
+                <span class="toolbar-control-label">Node label size</span>
+                <vscode-text-field id="nodeFontSizeInput" type="number" min="6" max="16" step="1" placeholder="Font" title="Node font size" aria-label="Node font size" onchange="changeNumberOption('nodeFontSize', this.value)"></vscode-text-field>
+            </label>
+            <label id="ranksepControl" class="toolbar-control dot-option">
+                <span class="toolbar-control-label">Rank spacing</span>
+                <vscode-text-field id="ranksepInput" type="number" min="0.2" max="2" step="0.1" placeholder="Rank" title="Rank separation" aria-label="Rank separation" onchange="changeNumberOption('ranksep', this.value)"></vscode-text-field>
+            </label>
+            <label id="nodesepControl" class="toolbar-control dot-option">
+                <span class="toolbar-control-label">Node spacing</span>
+                <vscode-text-field id="nodesepInput" type="number" min="0.05" max="1" step="0.05" placeholder="Node" title="Node separation" aria-label="Node separation" onchange="changeNumberOption('nodesep', this.value)"></vscode-text-field>
+            </label>
+            <label id="edgeArrowSizeControl" class="toolbar-control dot-option">
+                <span class="toolbar-control-label">Arrow scale</span>
+                <vscode-text-field id="edgeArrowSizeInput" type="number" min="0.3" max="1.2" step="0.1" placeholder="Arrow" title="Arrow size" aria-label="Arrow size" onchange="changeNumberOption('edgeArrowSize', this.value)"></vscode-text-field>
+            </label>
         </div>
-        <vscode-dropdown id="viewModeSelect" style="margin-left: 5px; margin-bottom: 2px;" aria-label="View mode" onchange="changeViewMode(this.value)">
-            <vscode-option value="fit-window">Fit window</vscode-option>
-            <vscode-option value="fit-width">Fit width</vscode-option>
-            <vscode-option value="fit-height">Fit height</vscode-option>
-            <vscode-option value="actual-size">Actual size</vscode-option>
-        </vscode-dropdown>
+        <label class="toolbar-control">
+            <span class="toolbar-control-label">SVG view mode</span>
+            <vscode-dropdown id="viewModeSelect" aria-label="SVG view mode" onchange="changeViewMode(this.value)">
+                <vscode-option value="fit-window">Fit window</vscode-option>
+                <vscode-option value="fit-width">Fit width</vscode-option>
+                <vscode-option value="fit-height">Fit height</vscode-option>
+                <vscode-option value="actual-size">Actual size</vscode-option>
+            </vscode-dropdown>
+        </label>
     </div>
 
     <div id="searchtoolbar" class="toolbar toolbar-search">
@@ -324,6 +420,18 @@
         var isRendering = false;
         var pendingRenderRequest;
         var minimapViewportFrame;
+        var minimapResizeState;
+        var minimapSize = savedState.minimapSize;
+        const responsiveDotOptionOrder = [
+            "edgeArrowSizeControl",
+            "nodesepControl",
+            "ranksepControl",
+            "nodeFontSizeControl",
+            "concentrateControl",
+            "splinesControl",
+            "densityPresetControl",
+            "rankdirControl"
+        ];
 
         // Object for saving the current Graphviz SVG indexes and interaction helpers.
         var gv = createGraphvizCore("#graph");
@@ -344,10 +452,23 @@
         var currentSelection = [];
         var isDraggingMinimap = false;
 
+        function getErrorDetails(err) {
+            if (!err) {
+                return {};
+            }
+
+            return {
+                message: err.message ? err.message : String(err),
+                stack: err.stack,
+                name: err.name,
+            };
+        }
+
         function persistState(state) {
             vscode.setState(Object.assign({}, vscode.getState() || {}, state, {
                 selectedEngine: selectedEngine,
                 renderOptions: renderOptions,
+                minimapSize: minimapSize,
             }));
         }
 
@@ -377,6 +498,7 @@
             const zoomBehavior = gv.zoomBehavior();
             const zoomSelection = gv.zoomSelection();
             if (!zoomBehavior || !zoomSelection) {
+                postRenderLog("wheel-setup-skipped", gv.diagnostics());
                 return;
             }
 
@@ -531,6 +653,39 @@
             }
         }
 
+        function updateResponsiveDotOptions() {
+            const topbar = document.getElementById("topbar");
+            const dotOptions = document.getElementById("dotOptions");
+            if (!topbar || !dotOptions || selectedEngine !== "dot") {
+                return;
+            }
+
+            const controls = responsiveDotOptionOrder
+                .map(function (id) { return document.getElementById(id); })
+                .filter(function (element) { return !!element; });
+
+            controls.forEach(function (element) {
+                element.classList.remove("hidden");
+            });
+
+            if (dotOptions.classList.contains("hidden")) {
+                return;
+            }
+
+            controls.some(function (element) {
+                if (topbar.scrollWidth <= topbar.clientWidth) {
+                    return true;
+                }
+
+                element.classList.add("hidden");
+                return false;
+            });
+        }
+
+        function scheduleResponsiveDotOptionsUpdate() {
+            window.requestAnimationFrame(updateResponsiveDotOptions);
+        }
+
         function updateRenderControls() {
             setDropdownValue("engineSelect", selectedEngine);
             setDropdownValue("rankdirSelect", renderOptions.dot.rankdir);
@@ -553,6 +708,7 @@
             }
 
             applyViewMode(renderOptions.view.mode);
+            scheduleResponsiveDotOptionsUpdate();
         }
 
         function toggleRegex() {
@@ -611,19 +767,60 @@
 
         /** main render funcs **/
         function postRenderLog(stage, details) {
-            vscode.postMessage({
-                command: "renderLog",
-                value: {
-                    stage: stage,
-                    details: details || {}
-                }
-            });
+            try {
+                vscode.postMessage({
+                    command: "renderLog",
+                    value: {
+                        stage: stage,
+                        details: details || {}
+                    }
+                });
+            } catch (err) {
+                console.error("failed to post render log", stage, err);
+            }
         }
+
+        postRenderLog("webview-script-start", {
+            hasSavedContent: savedState.content !== undefined,
+            savedContentChars: savedState.content ? savedState.content.length : 0,
+            savedUri: savedState.uri,
+            savedTitle: savedState.title,
+            savedEngine: selectedEngine,
+            savedViewMode: renderOptions.view && renderOptions.view.mode,
+            hasHpccGlobal: !!window["@hpcc-js/wasm"],
+            hasGraphContainer: !!document.getElementById("graph"),
+        });
+
+        window.addEventListener("error", function (event) {
+            postRenderLog("window-error", {
+                message: event.message,
+                filename: event.filename,
+                line: event.lineno,
+                column: event.colno,
+                error: getErrorDetails(event.error),
+            });
+        });
+
+        window.addEventListener("unhandledrejection", function (event) {
+            postRenderLog("window-unhandled-rejection", getErrorDetails(event.reason));
+        });
 
         async function getGraphvizWasm() {
             if (!graphvizWasm) {
-                graphvizWasm = window["@hpcc-js/wasm"].graphviz;
+                const hpcc = window["@hpcc-js/wasm"];
+                postRenderLog("wasm-init-start", {
+                    hasHpccGlobal: !!hpcc,
+                    hasGraphviz: !!(hpcc && hpcc.graphviz),
+                    selectedEngine: selectedEngine,
+                });
+                if (!hpcc || !hpcc.graphviz) {
+                    throw new Error("HPCC Graphviz WASM runtime is not available");
+                }
+                graphvizWasm = hpcc.graphviz;
                 await graphvizWasm.layout("digraph { a -> b }", "svg", selectedEngine);
+                postRenderLog("wasm-init-finished", { selectedEngine: selectedEngine });
+            } else {
+                postRenderLog("wasm-init-reused", { selectedEngine: selectedEngine });
             }
             return graphvizWasm;
         }
@@ -690,9 +887,17 @@
                         engine: request.engine,
                         svgChars: svg.length
                     });
-                    gv.renderSvg(svg);
+                    postRenderLog("svg-render-start", {
+                        svgChars: svg.length,
+                        before: gv.diagnostics(),
+                    });
+                    const svgDiagnostics = gv.renderSvg(svg);
+                    postRenderLog("svg-render-finished", svgDiagnostics);
                     applyViewMode(request.viewMode);
-                    postRenderLog("svg-index-finished");
+                    postRenderLog("view-mode-applied", {
+                        viewMode: request.viewMode,
+                        bodyClass: document.body.className,
+                    });
                     setupWheelInteractions();
                     postRenderLog("wheel-setup-finished");
                     setupMinimap();
@@ -772,15 +977,14 @@
         function updateMinimapViewport() {
             minimapViewportFrame = undefined;
             const mainSvg = getMainSvg();
-            const mainGraph = getMainGraphGroup();
+            const mainZoomLayer = getMainZoomLayer();
             const viewport = document.getElementById("minimap-viewport");
-            if (!mainSvg || !mainGraph || !viewport || !mainGraph.getScreenCTM()) {
+            if (!mainSvg || !mainZoomLayer || !viewport || !mainZoomLayer.getScreenCTM()) {
                 return;
             }
 
             const bounds = mainSvg.getBoundingClientRect();
-            const graphFromScreen = mainGraph.getScreenCTM().inverse();
-            const originalTransform = getOriginalZoomTransform();
+            const minimapContentFromScreen = mainZoomLayer.getScreenCTM().inverse();
             const point = mainSvg.createSVGPoint();
             const corners = [
                 [bounds.left, bounds.top],
@@ -790,11 +994,7 @@
             ].map(function (corner) {
                 point.x = corner[0];
                 point.y = corner[1];
-                const graphPoint = point.matrixTransform(graphFromScreen);
-                return {
-                    x: graphPoint.x * originalTransform.k + originalTransform.x,
-                    y: graphPoint.y * originalTransform.k + originalTransform.y,
-                };
+                return point.matrixTransform(minimapContentFromScreen);
             });
 
             const minX = Math.min.apply(null, corners.map(function (p) { return p.x; }));
@@ -820,6 +1020,7 @@
             const mainSvg = getMainSvg();
             const mainGraph = getMainGraphGroup();
             if (!mainSvg || !mainGraph) {
+                postRenderLog("minimap-setup-skipped", gv.diagnostics());
                 $("#minimap").hide().empty();
                 return;
             }
@@ -839,8 +1040,76 @@
             viewport.setAttribute("id", "minimap-viewport");
             minimapSvg.appendChild(viewport);
 
-            $("#minimap").empty().append(minimapSvg).show();
+            const resizeHandle = document.createElement("div");
+            resizeHandle.setAttribute("id", "minimap-resize-handle");
+            resizeHandle.setAttribute("aria-label", "Resize minimap");
+
+            $("#minimap").empty().append(minimapSvg).append(resizeHandle).show();
+            applyMinimapSize();
             gv.on("zoom.minimap", scheduleMinimapViewportUpdate);
+            scheduleMinimapViewportUpdate();
+        }
+
+        function clamp(value, min, max) {
+            return Math.min(max, Math.max(min, value));
+        }
+
+        function getMaxMinimapWidth() {
+            const minimap = document.getElementById("minimap");
+            const rect = minimap ? minimap.getBoundingClientRect() : { right: window.innerWidth - 12 };
+            return Math.max(140, rect.right - 8);
+        }
+
+        function getMaxMinimapHeight() {
+            const minimap = document.getElementById("minimap");
+            const rect = minimap ? minimap.getBoundingClientRect() : { top: 42 };
+            return Math.max(96, window.innerHeight - rect.top - 8);
+        }
+
+        function applyMinimapSize() {
+            const minimap = document.getElementById("minimap");
+            if (!minimap || !minimapSize) {
+                return;
+            }
+
+            minimap.style.width = `${clamp(minimapSize.width, 140, getMaxMinimapWidth())}px`;
+            minimap.style.height = `${clamp(minimapSize.height, 96, getMaxMinimapHeight())}px`;
+        }
+
+        function startMinimapResize(event) {
+            const minimap = document.getElementById("minimap");
+            if (!minimap) {
+                return;
+            }
+
+            const rect = minimap.getBoundingClientRect();
+            minimapResizeState = {
+                startX: event.clientX,
+                startY: event.clientY,
+                width: rect.width,
+                height: rect.height,
+            };
+        }
+
+        function resizeMinimap(event) {
+            if (!minimapResizeState) {
+                return;
+            }
+
+            minimapSize = {
+                width: clamp(
+                    minimapResizeState.width + minimapResizeState.startX - event.clientX,
+                    140,
+                    getMaxMinimapWidth()
+                ),
+                height: clamp(
+                    minimapResizeState.height + event.clientY - minimapResizeState.startY,
+                    96,
+                    getMaxMinimapHeight()
+                ),
+            };
+
+            applyMinimapSize();
             scheduleMinimapViewportUpdate();
         }
 
@@ -853,10 +1122,7 @@
                 return;
             }
 
-            const originalTransform = getOriginalZoomTransform();
             const currentTransform = d3.zoomTransform(zoomSelection.node());
-            const graphX = (minimapPoint.x - originalTransform.x) / originalTransform.k;
-            const graphY = (minimapPoint.y - originalTransform.y) / originalTransform.k;
             const bounds = mainSvg.getBoundingClientRect();
             const svgCenter = getSvgPointFromClient(
                 mainSvg,
@@ -864,7 +1130,10 @@
                 bounds.top + bounds.height / 2
             );
             const nextTransform = d3.zoomIdentity
-                .translate(svgCenter.x - graphX * currentTransform.k, svgCenter.y - graphY * currentTransform.k)
+                .translate(
+                    svgCenter.x - minimapPoint.x * currentTransform.k,
+                    svgCenter.y - minimapPoint.y * currentTransform.k
+                )
                 .scale(currentTransform.k);
 
             zoomSelection.call(zoomBehavior.transform, nextTransform);
@@ -878,6 +1147,14 @@
             //console.log(message)
             switch (message.command) {
                 case 'renderDot':
+                    postRenderLog("message-renderDot-received", {
+                        valueChars: message.value ? message.value.length : 0,
+                        renderDotChars: message.render && message.render.dotSrc ? message.render.dotSrc.length : 0,
+                        engine: message.render && message.render.engine ? message.render.engine : selectedEngine,
+                        hasSearch: !!message.search,
+                        uri: message.uri,
+                        title: message.title,
+                    });
                     vsCodeMessage = message;
                     if (message.render && message.render.options) {
                         renderOptions = message.render.options;
@@ -902,6 +1179,10 @@
                     );
                     break;
                 case 'setConfig':
+                    postRenderLog("message-setConfig-received", {
+                        hasRenderOptions: !!(message.value && message.value.renderOptions),
+                        themeColors: message.value && message.value.themeColors,
+                    });
                     viewConfig = message.value;
                     if (viewConfig.renderOptions) {
                         renderOptions = viewConfig.renderOptions;
@@ -912,11 +1193,25 @@
                         $("#graph").addClass("vscodeTheme");
                     else
                         $("#graph").removeClass("vscodeTheme");
+                    postRenderLog("message-setConfig-applied", {
+                        engine: selectedEngine,
+                        viewMode: renderOptions.view && renderOptions.view.mode,
+                        bodyClass: document.body.className,
+                    });
+                    break;
+                default:
+                    postRenderLog("message-unknown", {
+                        command: message && message.command,
+                    });
                     break;
             }
         }, false);
 
         window.onload = function () {
+            postRenderLog("window-onload", {
+                readyState: document.readyState,
+                diagnostics: gv.diagnostics(),
+            });
             vscode.postMessage({ command: 'onPageLoaded', value: {} });
         };
 
@@ -1089,22 +1384,43 @@
         });
 
         $("#minimap").on("mousedown", function (event) {
+            if (event.target && event.target.id === "minimap-resize-handle") {
+                startMinimapResize(event);
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+            }
+
             isDraggingMinimap = true;
             panToMinimapPoint(event.clientX, event.clientY);
             event.preventDefault();
         });
 
         $(document).on("mousemove", function (event) {
+            if (minimapResizeState) {
+                resizeMinimap(event);
+                event.preventDefault();
+                return;
+            }
+
             if (isDraggingMinimap) {
                 panToMinimapPoint(event.clientX, event.clientY);
             }
         });
 
         $(document).on("mouseup", function () {
+            if (minimapResizeState) {
+                persistState({});
+            }
+            minimapResizeState = undefined;
             isDraggingMinimap = false;
         });
 
-        window.addEventListener("resize", scheduleMinimapViewportUpdate);
+        window.addEventListener("resize", function () {
+            applyMinimapSize();
+            scheduleResponsiveDotOptionsUpdate();
+            scheduleMinimapViewportUpdate();
+        });
 
 
     </script>

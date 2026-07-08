@@ -467,6 +467,7 @@ export default class PreviewPanel {
       this.waitingForRendering = this.lastDotSource;
     }
     this.initialized = true;
+    log(`onPageLoaded postMessage setConfig uri=${this.uri?.toString() ?? "none"} waiting=${this.waitingForRendering !== undefined}`);
     this.panel.webview.postMessage({
       command: "setConfig",
       value: {
@@ -475,6 +476,10 @@ export default class PreviewPanel {
         themeColors: settings.extensionConfig().get("view.themeColors"),
         renderOptions: this.renderOptions,
       },
+    }).then((posted) => {
+      log(`onPageLoaded setConfig posted=${posted} uri=${this.uri?.toString() ?? "none"}`);
+    }, (err) => {
+      log(`onPageLoaded setConfig rejected uri=${this.uri?.toString() ?? "none"} err=${err}`);
     });
     this.renderWaitingContent();
   }
