@@ -6,6 +6,7 @@
 import * as vscode from "vscode";
 import diagnosticCollection from "../language/diagnosticCollection";
 import * as settings from "../settings";
+import { log, showLog } from "../logger";
 
 export default class PreviewPanel {
   panel: vscode.WebviewPanel;
@@ -16,6 +17,8 @@ export default class PreviewPanel {
 
   startedRenders: number;
 
+  renderSequence: number;
+
   lockRender: boolean;
 
   lastRender: number;
@@ -23,6 +26,8 @@ export default class PreviewPanel {
   lastRequest: number;
 
   waitingForRendering?: string;
+
+  lastDotSource?: string;
 
   // eslint-disable-next-line no-undef
   timeoutForWaiting?: NodeJS.Timeout;
@@ -40,36 +45,40 @@ export default class PreviewPanel {
 
   renderLockTimeout: number;
 
+  renderProgressTimeout: number;
+
   private initialized: boolean;
 
   // eslint-disable-next-line no-unused-vars
-  progressResolve?: (value?:unknown) => void;
+  progressResolve?: (value?: unknown) => void;
 
   /**
      * Search API types
      */
   search?: {
-        text: string;
-        options: {
-            type: "exact"|"included"|"regex", // used search function
-            direction: "bidirectional"|"upstream"|"downstream"|"single",
-            nodeName: boolean, // should search in node names
-            nodeLabel: boolean, // should search in node labels
-            edgeLabel: boolean, // should search in edge labels
-        }
-    };
+    text: string;
+    options: {
+      type: "exact" | "included" | "regex", // used search function
+      direction: "bidirectional" | "upstream" | "downstream" | "single",
+      nodeName: boolean, // should search in node names
+      nodeLabel: boolean, // should search in node labels
+      edgeLabel: boolean, // should search in edge labels
+    }
+  };
 
-  constructor(uri: vscode.Uri | undefined, panel : vscode.WebviewPanel) {
+  constructor(uri: vscode.Uri | undefined, panel: vscode.WebviewPanel) {
     this.needsRebuild = false;
     this.uri = uri;
     this.panel = panel;
     this.progressResolve = undefined;
     this.startedRenders = 0;
+    this.renderSequence = 0;
 
     this.lockRender = false;
     this.lastRender = Date.now();
     this.lastRequest = Date.now();
     this.waitingForRendering = undefined;
+    this.lastDotSource = undefined;
     this.timeoutForWaiting = undefined;
     this.timeoutForRendering = undefined;
     this.enableRenderLock = settings.extensionConfig().get("renderLock") as boolean;
@@ -83,6 +92,7 @@ export default class PreviewPanel {
     this.renderLockTimeout = (this.enableRenderLock && renderLockAdditionalTimeout >= 0)
       ? renderLockAdditionalTimeout + viewTransitionDelay + viewTransitionaDuration
       : 0;
+    this.renderProgressTimeout = this.renderLockTimeout > 0 ? this.renderLockTimeout : 120000;
 
     this.initialized = false;
   }
@@ -91,7 +101,7 @@ export default class PreviewPanel {
     this.panel.reveal(displayColumn, preserveFocus);
   }
 
-  public setNeedsRebuild(needsRebuild : boolean) {
+  public setNeedsRebuild(needsRebuild: boolean) {
     this.needsRebuild = needsRebuild;
   }
 
@@ -103,6 +113,44 @@ export default class PreviewPanel {
     return this.panel;
   }
 
+  public prepareForRefresh(dotSrc?: string) {
+    log(`prepareForRefresh(uri=${this.uri?.toString() ?? "none"}, hasDot=${dotSrc !== undefined}, initialized=${this.initialized}, waiting=${this.waitingForRendering !== undefined}, last=${this.lastDotSource !== undefined})`);
+    this.initialized = false;
+
+    if (dotSrc !== undefined) {
+      this.lastDotSource = dotSrc;
+      this.waitingForRendering = dotSrc;
+      return;
+    }
+
+    if (!this.waitingForRendering && this.lastDotSource !== undefined) {
+      this.waitingForRendering = this.lastDotSource;
+    }
+  }
+
+  public getLatestDotSource() {
+    return this.waitingForRendering ?? this.lastDotSource;
+  }
+
+  public prepareForWebviewReload(dotSrc?: string) {
+    log(`prepareForWebviewReload(uri=${this.uri?.toString() ?? "none"}, hasDot=${dotSrc !== undefined}, started=${this.startedRenders}, locked=${this.lockRender}, hasProgress=${this.progressResolve !== undefined})`);
+    this.prepareForRefresh(dotSrc);
+    if (this.timeoutForWaiting) {
+      clearTimeout(this.timeoutForWaiting);
+      this.timeoutForWaiting = undefined;
+    }
+    if (this.timeoutForRendering) {
+      clearTimeout(this.timeoutForRendering);
+      this.timeoutForRendering = undefined;
+    }
+    this.lockRender = false;
+    this.startedRenders = 0;
+    if (this.progressResolve) {
+      this.progressResolve();
+      this.progressResolve = undefined;
+    }
+  }
+
   // the following functions do not use any locking/synchronization mechanisms,
   // so it may behave weirdly in edge cases
 
@@ -111,11 +159,16 @@ export default class PreviewPanel {
     const sinceLastRequest = now - this.lastRequest;
     const sinceLastRender = now - this.lastRender;
     this.lastRequest = now;
+    this.lastDotSource = dotSrc;
+    log(`requestRender(uri=${this.uri?.toString() ?? "none"}, chars=${dotSrc.length}, initialized=${this.initialized}, started=${this.startedRenders}, locked=${this.lockRender})`);
 
     // save the latest content
     this.waitingForRendering = dotSrc;
 
-    if (!this.initialized) return;
+    if (!this.initialized) {
+      log("requestRender queued because webview is not initialized");
+      return;
+    }
 
     // hardcoded:
     // why: to filter out double-events on-save on-change etc, while preserving
@@ -151,10 +204,12 @@ export default class PreviewPanel {
       }
       // scheduled, now return
       console.log(`requestRender() scheduling bcs interval, wait: ${waitBeforeRendering}`);
+      log(`requestRender scheduled wait=${waitBeforeRendering}ms debounce=${waitDebounce} renderIntervalWait=${waitRenderInterval} guardWait=${waitFilterFirst}`);
       return;
     }
 
     console.log("requestRender() calling renderWaitingContent");
+    log("requestRender calling renderWaitingContent immediately");
     this.renderWaitingContent();
   }
 
@@ -163,6 +218,7 @@ export default class PreviewPanel {
     // clear the timeout and null it's handle, we are rendering any waiting content now!
     if (this.timeoutForWaiting) {
       console.log("renderWaitingContent() clearing existing timeout");
+      log("renderWaitingContent clearing pending wait timeout");
       clearTimeout(this.timeoutForWaiting);
       this.timeoutForWaiting = undefined;
     }
@@ -172,27 +228,44 @@ export default class PreviewPanel {
       // return and wait to be called from onRenderFinished
       if (this.enableRenderLock && this.lockRender) {
         console.log("renderWaitingContent() with content, now is locked");
+        log("renderWaitingContent deferred because render lock is active");
         return;
       }
       const dotSrc = this.waitingForRendering;
       this.waitingForRendering = undefined;
       console.log("renderWaitingContent() with content, calling renderNow");
+      log(`renderWaitingContent rendering queued content chars=${dotSrc.length}`);
       this.renderNow(dotSrc);
-    } else console.log("renderWaitingContent() no content");
+    } else {
+      console.log("renderWaitingContent() no content");
+      log("renderWaitingContent no queued content");
+    }
   }
 
   /**
      * Sends the DOT source to the rendering panel
      * @param dotSrc DOT source
      */
-  private renderNow(dotSrc : string) {
+  private renderNow(dotSrc: string) {
     console.log("renderNow()");
+    this.renderSequence += 1;
+    const renderId = this.renderSequence;
+    log(`renderNow#${renderId} start chars=${dotSrc.length} startedBefore=${this.startedRenders} lockedBefore=${this.lockRender} timeout=${this.renderProgressTimeout}`);
     this.lockRender = true;
     this.lastRender = Date.now();
-    if (this.renderLockTimeout > 0) {
+
+    // Create the progress resolver before posting to the webview. Fast renders can
+    // finish before postMessage returns, so creating progress afterwards can leave
+    // the notification unresolved forever.
+    this.startedRenders += 1;
+    this.ensureProgress();
+
+    if (this.renderProgressTimeout > 0) {
       this.timeoutForRendering = setTimeout(
         () => {
           console.log("unlocking rendering bcs. of timeout");
+          log(`renderNow#${renderId} timeout after ${this.renderProgressTimeout}ms`);
+          this.finishStartedRender(`timeout#${renderId}`);
           this.restartRender();
           vscode.window.showWarningMessage("Graphviz render lock timed out! Maybe change the settings.", "Settings").then((answer) => {
             if (answer === "Settings") {
@@ -200,54 +273,87 @@ export default class PreviewPanel {
             }
           });
         },
-        this.renderLockTimeout,
+        this.renderProgressTimeout,
       );
     }
 
     // Send the message to the renderer
+    log(`renderNow#${renderId} postMessage renderDot`);
     this.panel.webview.postMessage({
       command: "renderDot",
       value: dotSrc,
       search: this.search,
       title: this.panel.title,
       uri: this.uri?.toString(),
+    }).then((posted) => {
+      log(`renderNow#${renderId} postMessage resolved posted=${posted}`);
+      if (!posted) {
+        console.log("renderNow() failed to post render message");
+        this.finishStartedRender(`postMessageFalse#${renderId}`);
+        this.restartRender();
+      }
+    }, (err) => {
+      console.log(`renderNow() failed to post render message: ${err}`);
+      log(`renderNow#${renderId} postMessage rejected err=${err}`);
+      this.finishStartedRender(`postMessageRejected#${renderId}`);
+      this.restartRender();
     });
+  }
 
-    // Increase the started renders counter so that only one progress
-    // indicator is created.
-    this.startedRenders += 1;
+  private ensureProgress() {
     if (!this.progressResolve) {
+      log(`ensureProgress creating progress started=${this.startedRenders}`);
+      showLog();
       vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
         title: "Rendering Graphviz View",
         cancellable: false,
       }, () => new Promise((resolve) => {
+        log(`ensureProgress resolver ready started=${this.startedRenders}`);
         this.progressResolve = resolve;
+        this.resolveProgressIfIdle();
       }));
+    } else {
+      log(`ensureProgress reusing progress started=${this.startedRenders}`);
     }
+  }
+
+  private resolveProgressIfIdle() {
+    if (this.progressResolve && this.startedRenders === 0) {
+      log("resolveProgressIfIdle resolving progress");
+      this.progressResolve();
+      this.progressResolve = undefined;
+    }
+  }
+
+  private finishStartedRender(reason: string) {
+    this.startedRenders = Math.max(0, this.startedRenders - 1);
+    console.log(`started renders:${this.startedRenders}`);
+    log(`finishStartedRender reason=${reason} started=${this.startedRenders}`);
+    this.resolveProgressIfIdle();
   }
 
   // eslint-disable-next-line class-methods-use-this
   public handleMessage(message: {
-            command: any; value?: {
-                err: any; // save the latest content
-                // save the latest content
-                type: string;
-                data: string;
-            };
-        }) {
+    command: any; value?: {
+      err: any; // save the latest content
+      // save the latest content
+      type: string;
+      data: string;
+    };
+  }) {
     /**
          * Dev: handle messages emitted by the graphviz view
          */
     switch (message.command) {
     /*
-            case 'onClick':
-               //do something
-                break;
-            case 'onDblClick':
-                //do something
-                break;
-            */
+                case 'onClick':
+                   //do something
+                    break;
+                case 'onDblClick':
+                    //do something
+                    break;
+                */
     default:
       console.warn(`Unexpected command: ${JSON.stringify(message)}`);
     }
@@ -258,6 +364,7 @@ export default class PreviewPanel {
      * timed out.
      */
   private restartRender() {
+    log(`restartRender locked=${this.lockRender} waiting=${this.waitingForRendering !== undefined} started=${this.startedRenders}`);
     if (this.timeoutForRendering) {
       clearTimeout(this.timeoutForRendering);
       this.timeoutForRendering = undefined;
@@ -272,6 +379,7 @@ export default class PreviewPanel {
      */
   // eslint-disable-next-line no-undef
   public onRenderFinished(err?: string) {
+    log(`onRenderFinished err=${err ?? "none"} started=${this.startedRenders} locked=${this.lockRender} waiting=${this.waitingForRendering !== undefined}`);
     diagnosticCollection.clear();
     if (err) {
       console.log(`rendering failed: ${err}`);
@@ -295,14 +403,7 @@ export default class PreviewPanel {
 
     console.log(`Render duration: ${Date.now() - this.lastRender}`);
 
-    // Decrease startedRenders counter
-    this.startedRenders -= 1;
-    console.log(`started renders:${this.startedRenders}`);
-    // Hide progress bar after all renders have been finished
-    if (this.progressResolve && this.startedRenders === 0) {
-      this.progressResolve();
-      this.progressResolve = undefined;
-    }
+    this.finishStartedRender("onRenderFinished");
     this.restartRender();
   }
 
@@ -310,6 +411,7 @@ export default class PreviewPanel {
      * Called by the Webview after it has been loaded.
      */
   public onPageLoaded() {
+    log(`onPageLoaded(uri=${this.uri?.toString() ?? "none"}) waiting=${this.waitingForRendering !== undefined} last=${this.lastDotSource !== undefined}`);
     this.initialized = true;
     this.panel.webview.postMessage({
       command: "setConfig",
@@ -327,6 +429,7 @@ export default class PreviewPanel {
      * (typically after closing the tab)
      */
   public dispose() {
+    log(`dispose(uri=${this.uri?.toString() ?? "none"}) started=${this.startedRenders} locked=${this.lockRender} hasProgress=${this.progressResolve !== undefined}`);
     // Resolve all remaining promises on disposal
     if (this.progressResolve) {
       this.progressResolve();

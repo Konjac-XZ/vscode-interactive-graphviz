@@ -11,7 +11,7 @@
             padding: 0;
         }
 
-        svg {
+        #graph>svg {
             position: fixed;
             left: 0px;
             height: 100%;
@@ -64,6 +64,41 @@
         .vscodeTheme svg text {
             stroke: none;
             fill: var(--vscode-foreground);
+        }
+
+        #minimap {
+            position: fixed;
+            top: 42px;
+            right: 12px;
+            width: min(24vw, 220px);
+            height: min(18vw, 160px);
+            min-width: 140px;
+            min-height: 96px;
+            max-width: 260px;
+            max-height: 190px;
+            z-index: 10;
+            display: none;
+            overflow: hidden;
+            background: var(--vscode-editor-background);
+            border: 1px solid var(--vscode-panel-border, var(--vscode-input-border));
+            box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
+            opacity: .92;
+            cursor: pointer;
+        }
+
+        #minimap svg {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #minimap-viewport {
+            fill: var(--vscode-list-activeSelectionBackground, rgba(0, 122, 204, .18));
+            fill-opacity: .18;
+            stroke: var(--vscode-focusBorder, #007acc);
+            stroke-width: 1.5;
+            vector-effect: non-scaling-stroke;
+            pointer-events: none;
         }
     </style>
 
@@ -144,10 +179,12 @@
     <div id="search-options" class="hidden">
         <a href="#" class="toolbar-item search-options-nodes selected" onclick="toggleSearchOption('node')">Nodes</a>
         <a href="#" class="toolbar-item search-options-edges selected" onclick="toggleSearchOption('edge')">Edges</a>
-        <a href="#" class="toolbar-item search-options-clusters selected" onclick="toggleSearchOption('cluster')">Clusters</a>
+        <a href="#" class="toolbar-item search-options-clusters selected"
+            onclick="toggleSearchOption('cluster')">Clusters</a>
     </div>
 
     <div id="graph" style="text-align: center;"></div>
+    <div id="minimap" aria-label="Graph minimap"></div>
 
     <script>
         /** vscode ref **/
@@ -158,14 +195,19 @@
 
         /** graphviz globals **/
         // creates a d3-graphviz renderer instance, not to be confused with jquery.graphviz.svg
-        var graphviz = d3.select("#graph").graphviz();
+        var graphviz = createGraphvizRenderer();
         // Store the last VSCode render message esp. dot source code stored in case it is needed for the SaveAs -> DOT functionality
         var vsCodeMessage;
         // object for saving configuration from the extension
         var viewConfig;
-        
+
         // currently selected graphviz render engine
         var selectedEngine = savedState.selectedEngine || "dot";
+        var lastRenderedEngine;
+        var isRendering = false;
+        var pendingRenderRequest;
+        var minimapViewportFrame;
+        const maxMinimapElements = 2500;
 
         // Object for saving the current GraphVizSVG Object
         var gv;
@@ -184,6 +226,24 @@
 
         // Array with the current Selections
         var currentSelection = [];
+        var isDraggingMinimap = false;
+
+        function createGraphvizRenderer() {
+            return d3.select("#graph").graphviz();
+        }
+
+        function recreateGraphvizRenderer() {
+            d3.select("#graph").interrupt();
+            d3.select("#graph").selectAll("*").interrupt();
+
+            if (graphviz && graphviz.destroy) {
+                graphviz.destroy();
+            }
+
+            $("#graph").empty();
+            $("#minimap").hide().empty();
+            return createGraphvizRenderer();
+        }
 
         function persistState(state) {
             vscode.setState(Object.assign({}, vscode.getState() || {}, state, {
@@ -196,14 +256,57 @@
 
         function reset() {
             graphviz.resetZoom();
+            scheduleMinimapViewportUpdate();
             gv.highlight(); // reset node selection on reset
             currentSelection = [];
         }
 
+        function normalizeWheelDelta(event, axis) {
+            const value = axis === "x" ? event.deltaX : event.deltaY;
+            if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+                return value * 16;
+            }
+            if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+                const svg = graphviz.zoomSelection() && graphviz.zoomSelection().node();
+                return value * (axis === "x" ? svg.clientWidth : svg.clientHeight);
+            }
+            return value;
+        }
+
+        function setupWheelInteractions() {
+            const zoomBehavior = graphviz.zoomBehavior();
+            const zoomSelection = graphviz.zoomSelection();
+            if (!zoomBehavior || !zoomSelection) {
+                return;
+            }
+
+            zoomSelection
+                .on("wheel.zoom", null)
+                .on("wheel.graphvizInteractions", function (event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+
+                    const transform = d3.zoomTransform(this);
+                    if (event.ctrlKey) {
+                        const delta = normalizeWheelDelta(event, "y");
+                        const scale = Math.pow(2, -delta * 0.002);
+                        zoomBehavior.scaleBy(zoomSelection, scale, d3.pointer(event, this), event);
+                    } else if (event.shiftKey) {
+                        const delta = normalizeWheelDelta(event, event.deltaX ? "x" : "y");
+                        zoomBehavior.translateBy(zoomSelection, -delta / transform.k, 0, event);
+                    } else {
+                        const delta = normalizeWheelDelta(event, "y");
+                        zoomBehavior.translateBy(zoomSelection, 0, -delta / transform.k, event);
+                    }
+
+                    scheduleMinimapViewportUpdate();
+                }, { passive: false });
+        }
+
         function save(type) {
-            if(type==="svg") {
+            if (type === "svg") {
                 saveSVG();
-            } else if(type==="dot") {
+            } else if (type === "dot") {
                 saveDOT(vsCodeMessage.value);
             } else {
                 console.error("save type unknown!");
@@ -215,10 +318,13 @@
         }
 
         function changeEngine(newEngine) {
+            if (selectedEngine === newEngine) {
+                return;
+            }
             selectedEngine = newEngine;
             persistState({});
-            if(vsCodeMessage) {
-                render(vsCodeMessage.value);
+            if (vsCodeMessage) {
+                render(vsCodeMessage.value, { engineChanged: true, notifyExtension: false });
             }
         }
 
@@ -247,28 +353,28 @@
         }
 
         function toggleSearchOption(option) {
-            if(option==="node") {
+            if (option === "node") {
                 searchObject.nodeLabel = !searchObject.nodeLabel;
                 searchObject.nodeName = !searchObject.nodeName;
             }
-            if(option==="edge") {
+            if (option === "edge") {
                 searchObject.edgeLabel = !searchObject.edgeLabel;
             }
-            if(option==="cluster") {
+            if (option === "cluster") {
                 searchObject.clusterLabel = !searchObject.clusterLabel;
                 searchObject.clusterName = !searchObject.clusterName;
             }
-            if(searchObject.nodeLabel) {
+            if (searchObject.nodeLabel) {
                 $(".search-options-nodes").addClass("selected");
             } else {
                 $(".search-options-nodes").removeClass("selected");
             }
-            if(searchObject.edgeLabel) {
+            if (searchObject.edgeLabel) {
                 $(".search-options-edges").addClass("selected");
             } else {
                 $(".search-options-edges").removeClass("selected");
             }
-            if(searchObject.clusterLabel) {
+            if (searchObject.clusterLabel) {
                 $(".search-options-clusters").addClass("selected");
             } else {
                 $(".search-options-clusters").removeClass("selected");
@@ -277,39 +383,116 @@
         }
 
         /** main render funcs **/
-        function render(dotSrc) {
-            $("#faulttoolbar").hide();
-            //$("#searchtoolbar").hide();
-            transition = d3.transition("startTransition")
-                .ease(d3.easeLinear)
-                .delay(viewConfig.transitionDelay)
-                .duration(viewConfig.transitionaDuration);
+        function postRenderLog(stage, details) {
+            vscode.postMessage({
+                command: "renderLog",
+                value: {
+                    stage: stage,
+                    details: details || {}
+                }
+            });
+        }
 
-            graphviz
-                .engine(selectedEngine)
-                .fade(true)
-                .transition(transition)
-                .tweenPaths(true) // default
-                .tweenShapes(true) // default
+        function finishRender(request, err) {
+            if (request.finished) {
+                return;
+            }
+            request.finished = true;
+            isRendering = false;
+
+            postRenderLog("finishRender", {
+                engine: request.engine,
+                notifyExtension: request.notifyExtension !== false,
+                err: err ? String(err) : undefined,
+                hasPending: !!pendingRenderRequest
+            });
+
+            if (!err) {
+                lastRenderedEngine = request.engine;
+            }
+
+            if (request.notifyExtension !== false) {
+                vscode.postMessage({
+                    command: 'onRenderFinished',
+                    value: err ? { err } : {}
+                });
+            }
+
+            if (pendingRenderRequest) {
+                const nextRequest = pendingRenderRequest;
+                pendingRenderRequest = undefined;
+                renderRequest(nextRequest);
+            }
+        }
+
+        function renderRequest(request) {
+            if (isRendering) {
+                postRenderLog("queue-render", {
+                    engine: request.engine,
+                    chars: request.dotSrc.length
+                });
+                pendingRenderRequest = request;
+                return;
+            }
+
+            isRendering = true;
+            $("#faulttoolbar").hide();
+
+            const engineChanged = request.engineChanged || request.engine !== lastRenderedEngine;
+            const transitionDelay = viewConfig ? viewConfig.transitionDelay : 0;
+            const transitionDuration = viewConfig ? viewConfig.transitionaDuration : 0;
+            postRenderLog("renderRequest-start", {
+                engine: request.engine,
+                chars: request.dotSrc.length,
+                engineChanged: engineChanged,
+                transitionDelay: transitionDelay,
+                transitionDuration: transitionDuration,
+                lastRenderedEngine: lastRenderedEngine
+            });
+
+            if (engineChanged && getMainSvg()) {
+                postRenderLog("recreate-renderer", { engine: request.engine });
+                graphviz = recreateGraphvizRenderer();
+            }
+
+            let renderer = graphviz
+                .engine(request.engine)
+                .fade(!engineChanged)
+                .tweenPaths(!engineChanged) // expensive across different layout engines
+                .tweenShapes(!engineChanged) // expensive across different layout engines
+                .growEnteringEdges(!engineChanged)
                 .zoomScaleExtent([0, Infinity])
-                .zoom(true)
-                .onerror(function (err) {
-                    $('#faultmessage').html(err);
-                    $("#faulttoolbar").show();
-                    vscode.postMessage({
-                        command: 'onRenderFinished',
-                        value: { err }
-                    });
-                })
-                .renderDot(dotSrc)
-                .on("end", function () {
+                .zoom(true);
+
+            if (!engineChanged) {
+                const transition = d3.transition("startTransition")
+                    .ease(d3.easeLinear)
+                    .delay(transitionDelay)
+                    .duration(transitionDuration);
+                renderer = renderer.transition(transition);
+            }
+
+            function handleRenderCallback() {
+                postRenderLog("renderDot-callback", { engine: request.engine });
+                try {
                     // this calls the jquery.graphviz.svg setup() directly,
                     // it is normaly called internaly on object init
                     // we need to call it manualy, bcs. the svg was regenerated by d3-graphviz
-                    $('#graph').data('graphviz.svg').setup()  //resetup
+                    const graphvizSvg = $('#graph').data('graphviz.svg');
+                    if (!graphvizSvg) {
+                        throw new Error("jquery.graphviz.svg data is not initialized");
+                    }
+                    postRenderLog("jquery-setup-start");
+                    graphvizSvg.setup()  //resetup
+                    postRenderLog("jquery-setup-finished");
+                    setupWheelInteractions();
+                    postRenderLog("wheel-setup-finished");
+                    setupMinimap();
+                    postRenderLog("minimap-setup-finished");
 
                     // API call!
                     if (vsCodeMessage.search) {
+                        postRenderLog("search-start");
                         if (typeof (vsCodeMessage.search) === "string") {
                             search(vsCodeMessage.search, "search");
                         } else if (typeof (vsCodeMessage.search) === "object" && vsCodeMessage.search.text) {
@@ -321,13 +504,190 @@
                         } else {
                             sendMessage("Search Text has to be a string!");
                         }
+                        postRenderLog("search-finished");
                     }
 
-                    vscode.postMessage({
-                        command: 'onRenderFinished',
-                        value: {}
-                    })
+                    finishRender(request);
+                } catch (err) {
+                    const message = err && err.message ? err.message : String(err);
+                    postRenderLog("post-render-error", { message: message, stack: err && err.stack });
+                    $('#faultmessage').html(message);
+                    $("#faulttoolbar").show();
+                    finishRender(request, message);
+                }
+            }
+
+            renderer
+                .on("start.renderLog", function () { postRenderLog("d3-start", { engine: request.engine }); })
+                .on("layoutStart.renderLog", function () { postRenderLog("d3-layoutStart", { engine: request.engine }); })
+                .on("layoutEnd.renderLog", function () { postRenderLog("d3-layoutEnd", { engine: request.engine }); })
+                .on("renderStart.renderLog", function () { postRenderLog("d3-renderStart", { engine: request.engine }); })
+                .on("renderEnd.renderLog", function () { postRenderLog("d3-renderEnd", { engine: request.engine }); })
+                .on("end.renderLog", function () { postRenderLog("d3-end", { engine: request.engine }); })
+                .onerror(function (err) {
+                $('#faultmessage').html(err);
+                $("#faulttoolbar").show();
+                postRenderLog("d3-error", { err: String(err) });
+                finishRender(request, err);
                 });
+
+            try {
+                postRenderLog("renderDot-call", { engine: request.engine });
+                renderer.renderDot(request.dotSrc, handleRenderCallback);
+            } catch (err) {
+                const message = err && err.message ? err.message : String(err);
+                postRenderLog("renderDot-throw", { message: message, stack: err && err.stack });
+                $('#faultmessage').html(message);
+                $("#faulttoolbar").show();
+                finishRender(request, message);
+            }
+        }
+
+        function render(dotSrc, options) {
+            const request = {
+                dotSrc: dotSrc,
+                engine: selectedEngine,
+                engineChanged: options && options.engineChanged,
+                notifyExtension: !options || options.notifyExtension !== false
+            };
+
+            renderRequest(request);
+        }
+
+        function getMainSvg() {
+            return document.querySelector("#graph>svg");
+        }
+
+        function getMainGraphGroup() {
+            const svg = getMainSvg();
+            return svg ? svg.querySelector("g") : null;
+        }
+
+        function getOriginalZoomTransform() {
+            return graphviz._originalTransform || d3.zoomIdentity;
+        }
+
+        function getSvgPointFromClient(svg, clientX, clientY) {
+            const point = svg.createSVGPoint();
+            point.x = clientX;
+            point.y = clientY;
+            return point.matrixTransform(svg.getScreenCTM().inverse());
+        }
+
+        function getMinimapSvgPoint(clientX, clientY) {
+            const minimapSvg = document.querySelector("#minimap svg");
+            if (!minimapSvg || !minimapSvg.getScreenCTM()) {
+                return null;
+            }
+            return getSvgPointFromClient(minimapSvg, clientX, clientY);
+        }
+
+        function updateMinimapViewport() {
+            minimapViewportFrame = undefined;
+            const mainSvg = getMainSvg();
+            const mainGraph = getMainGraphGroup();
+            const viewport = document.getElementById("minimap-viewport");
+            if (!mainSvg || !mainGraph || !viewport || !mainGraph.getScreenCTM()) {
+                return;
+            }
+
+            const bounds = mainSvg.getBoundingClientRect();
+            const graphFromScreen = mainGraph.getScreenCTM().inverse();
+            const originalTransform = getOriginalZoomTransform();
+            const point = mainSvg.createSVGPoint();
+            const corners = [
+                [bounds.left, bounds.top],
+                [bounds.right, bounds.top],
+                [bounds.right, bounds.bottom],
+                [bounds.left, bounds.bottom],
+            ].map(function (corner) {
+                point.x = corner[0];
+                point.y = corner[1];
+                const graphPoint = point.matrixTransform(graphFromScreen);
+                return {
+                    x: graphPoint.x * originalTransform.k + originalTransform.x,
+                    y: graphPoint.y * originalTransform.k + originalTransform.y,
+                };
+            });
+
+            const minX = Math.min.apply(null, corners.map(function (p) { return p.x; }));
+            const minY = Math.min.apply(null, corners.map(function (p) { return p.y; }));
+            const maxX = Math.max.apply(null, corners.map(function (p) { return p.x; }));
+            const maxY = Math.max.apply(null, corners.map(function (p) { return p.y; }));
+
+            viewport.setAttribute("x", minX);
+            viewport.setAttribute("y", minY);
+            viewport.setAttribute("width", Math.max(1, maxX - minX));
+            viewport.setAttribute("height", Math.max(1, maxY - minY));
+        }
+
+        function scheduleMinimapViewportUpdate() {
+            if (minimapViewportFrame) {
+                return;
+            }
+
+            minimapViewportFrame = window.requestAnimationFrame(updateMinimapViewport);
+        }
+
+        function setupMinimap() {
+            const mainSvg = getMainSvg();
+            const mainGraph = getMainGraphGroup();
+            if (!mainSvg || !mainGraph) {
+                $("#minimap").hide().empty();
+                return;
+            }
+
+            if (mainGraph.querySelectorAll("*").length > maxMinimapElements) {
+                graphviz.on("zoom.minimap", null);
+                $("#minimap").hide().empty();
+                return;
+            }
+
+            const minimapSvg = mainSvg.cloneNode(false);
+            const minimapGraph = mainGraph.cloneNode(true);
+            const originalTransform = getOriginalZoomTransform();
+            minimapGraph.setAttribute("transform", originalTransform.toString());
+
+            minimapSvg.removeAttribute("id");
+            minimapSvg.removeAttribute("style");
+            minimapSvg.removeAttribute("class");
+            minimapSvg.innerHTML = "";
+            minimapSvg.appendChild(minimapGraph);
+
+            const viewport = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+            viewport.setAttribute("id", "minimap-viewport");
+            minimapSvg.appendChild(viewport);
+
+            $("#minimap").empty().append(minimapSvg).show();
+            graphviz.on("zoom.minimap", scheduleMinimapViewportUpdate);
+            scheduleMinimapViewportUpdate();
+        }
+
+        function panToMinimapPoint(clientX, clientY) {
+            const mainSvg = getMainSvg();
+            const minimapPoint = getMinimapSvgPoint(clientX, clientY);
+            const zoomBehavior = graphviz.zoomBehavior();
+            const zoomSelection = graphviz.zoomSelection();
+            if (!mainSvg || !minimapPoint || !zoomBehavior || !zoomSelection) {
+                return;
+            }
+
+            const originalTransform = getOriginalZoomTransform();
+            const currentTransform = d3.zoomTransform(zoomSelection.node());
+            const graphX = (minimapPoint.x - originalTransform.x) / originalTransform.k;
+            const graphY = (minimapPoint.y - originalTransform.y) / originalTransform.k;
+            const bounds = mainSvg.getBoundingClientRect();
+            const svgCenter = getSvgPointFromClient(
+                mainSvg,
+                bounds.left + bounds.width / 2,
+                bounds.top + bounds.height / 2
+            );
+            const nextTransform = d3.zoomIdentity
+                .translate(svgCenter.x - graphX * currentTransform.k, svgCenter.y - graphY * currentTransform.k)
+                .scale(currentTransform.k);
+
+            zoomSelection.call(zoomBehavior.transform, nextTransform);
+            scheduleMinimapViewportUpdate();
         }
 
         /** events **/
@@ -348,7 +708,7 @@
                     break;
                 case 'setConfig':
                     viewConfig = message.value;
-                    if(viewConfig.themeColors)
+                    if (viewConfig.themeColors)
                         $("#graph").addClass("vscodeTheme");
                     else
                         $("#graph").removeClass("vscodeTheme");
@@ -396,7 +756,7 @@
                         } else {
                             currentSelection = [obj];
                         }
-                        
+
                         highlight();
 
                         vscode.postMessage({
@@ -430,7 +790,7 @@
                         } else {
                             currentSelection = [obj];
                         }
-                        
+
                         highlight();
 
                         vscode.postMessage({
@@ -474,23 +834,23 @@
             const $result = search(searchString, "highlight", searchObject);
             let results = [];
 
-            if(searchObject.nodeLabel || searchObject.nodeName) {
-                results.push($result.nodes.length + " node" +($result.nodes.length===1 ? "" : "s"));
+            if (searchObject.nodeLabel || searchObject.nodeName) {
+                results.push($result.nodes.length + " node" + ($result.nodes.length === 1 ? "" : "s"));
             }
-            if(searchObject.edgeLabel) {
-                results.push($result.edges.length + " edge" +($result.edges.length===1 ? "" : "s"));
+            if (searchObject.edgeLabel) {
+                results.push($result.edges.length + " edge" + ($result.edges.length === 1 ? "" : "s"));
             }
-            if(searchObject.clusterLabel || searchObject.clusterName) {
-                results.push($result.clusters.length + " cluster" +($result.clusters.length===1 ? "" : "s"));
+            if (searchObject.clusterLabel || searchObject.clusterName) {
+                results.push($result.clusters.length + " cluster" + ($result.clusters.length === 1 ? "" : "s"));
             }
 
-            if(!searchObject.nodeLabel && !searchObject.nodeName && !searchObject.edgeLabel) {
+            if (!searchObject.nodeLabel && !searchObject.nodeName && !searchObject.edgeLabel) {
                 $("#searchtoolbar").html("Neither nodes nor edges are selected for searching! Please check your settings.");
             } else {
                 $("#searchtoolbar").html("found " + results.join(", "));
             }
 
-            
+
             $("#searchtoolbar").show();
             return $result;
         }
@@ -502,7 +862,7 @@
         document.getElementById('searchInput').onkeydown = (ev) => {
             if (ev.key === "Enter") {
                 const $result = updateSearchResults();
-                if(!$result) {
+                if (!$result) {
                     gv.highlight();
                     return;
                 }
@@ -511,12 +871,12 @@
                     set: $result.edges.add($result.nodes).add($result.clusters),
                     direction: searchObject.direction
                 };
-                
-                if(obj.set.length>0) {
-                    if(ev.ctrlKey || ev.metaKey || ev.shiftKey) {
+
+                if (obj.set.length > 0) {
+                    if (ev.ctrlKey || ev.metaKey || ev.shiftKey) {
                         currentSelection.push(obj);
                     } else {
-                        currentSelection = [obj];    
+                        currentSelection = [obj];
                     }
                     highlight();
                 } else {
@@ -543,7 +903,25 @@
             hideOnClick: true
         });
 
-        
+        $("#minimap").on("mousedown", function (event) {
+            isDraggingMinimap = true;
+            panToMinimapPoint(event.clientX, event.clientY);
+            event.preventDefault();
+        });
+
+        $(document).on("mousemove", function (event) {
+            if (isDraggingMinimap) {
+                panToMinimapPoint(event.clientX, event.clientY);
+            }
+        });
+
+        $(document).on("mouseup", function () {
+            isDraggingMinimap = false;
+        });
+
+        window.addEventListener("resize", scheduleMinimapViewportUpdate);
+
+
     </script>
 </body>
 

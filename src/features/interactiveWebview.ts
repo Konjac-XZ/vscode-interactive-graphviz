@@ -11,6 +11,7 @@ import { TextEncoder } from "text-encoding";
 import { isObject } from "lodash";
 import PreviewPanel from "./previewPanel";
 import prepareHTML from "../prepareHTML";
+import { log } from "../logger";
 
 const webviewPanelContent = require("../../content/index.html").default;
 
@@ -49,6 +50,7 @@ export default class InteractiveWebviewGenerator {
     }
 
     previewPanel.getPanel().onDidDispose(() => {
+      log(`webview disposed uri=${previewPanel.uri?.toString() ?? "none"}`);
       previewPanel.dispose();
       if (key) {
         this.webviewPanels.delete(key);
@@ -56,7 +58,10 @@ export default class InteractiveWebviewGenerator {
     }, undefined, this.context.subscriptions);
 
     previewPanel.getPanel().onDidChangeViewState(
-      () => this.rebuild(),
+      () => {
+        log(`webview viewState changed uri=${previewPanel.uri?.toString() ?? "none"} visible=${previewPanel.getPanel().visible} active=${previewPanel.getPanel().active} needsRebuild=${previewPanel.getNeedsRebuild()}`);
+        this.rebuild();
+      },
       undefined,
       this.context.subscriptions,
     );
@@ -71,6 +76,7 @@ export default class InteractiveWebviewGenerator {
   }
 
   setNeedsRebuild(uri: vscode.Uri, needsRebuild: boolean) {
+    log(`setNeedsRebuild uri=${uri.toString()} needsRebuild=${needsRebuild}`);
     const panel = this.webviewPanels.get(uri.toString());
 
     if (panel) {
@@ -89,14 +95,29 @@ export default class InteractiveWebviewGenerator {
 
   rebuild() {
     this.webviewPanels.forEach((panel) => {
+      log(`rebuild check uri=${panel.uri?.toString() ?? "none"} visible=${panel.getPanel().visible} needsRebuild=${panel.getNeedsRebuild()}`);
       if (panel.getNeedsRebuild() && panel.getPanel().visible) {
-        const findTextDocument = vscode.workspace.textDocuments.find(
-          (doc) => doc.uri.toString() === panel.uri?.toString(),
-        );
-        if (!findTextDocument) return;
-        this.updateContent(panel);
+        this.refreshPanel(panel);
       }
     });
+  }
+
+  private static getOpenDocumentContent(previewPanel: PreviewPanel) {
+    return vscode.workspace.textDocuments.find(
+      (doc) => doc.uri.toString() === previewPanel.uri?.toString(),
+    )?.getText();
+  }
+
+  private refreshPanel(previewPanel: PreviewPanel) {
+    const dotSource = InteractiveWebviewGenerator.getOpenDocumentContent(previewPanel)
+      ?? previewPanel.getLatestDotSource();
+
+    log(`refreshPanel uri=${previewPanel.uri?.toString() ?? "none"} hasDot=${dotSource !== undefined}`);
+    if (dotSource !== undefined) {
+      previewPanel.prepareForRefresh(dotSource);
+    }
+
+    this.updateContent(previewPanel);
   }
 
   async restorePreviewPanel(
@@ -106,6 +127,7 @@ export default class InteractiveWebviewGenerator {
     const uri = state?.uri ? vscode.Uri.parse(state.uri) : undefined;
     const restoredWebviewPanel = webviewPanel;
     const previewPanel = this.attachPreviewPanel(new PreviewPanel(uri, webviewPanel));
+    log(`restorePreviewPanel uri=${uri?.toString() ?? "none"} hasStateContent=${state?.content !== undefined}`);
 
     restoredWebviewPanel.iconPath = Utils.joinPath(
       this.context.extensionUri,
@@ -121,13 +143,13 @@ export default class InteractiveWebviewGenerator {
     }
 
     if (state?.content !== undefined) {
-      previewPanel.waitingForRendering = state.content;
+      previewPanel.prepareForRefresh(state.content);
     } else if (uri) {
       try {
         const doc = await vscode.workspace.openTextDocument(uri);
-        previewPanel.waitingForRendering = doc.getText();
+        previewPanel.prepareForRefresh(doc.getText());
       } catch {
-        previewPanel.waitingForRendering = undefined;
+        previewPanel.prepareForRefresh();
       }
     }
 
@@ -139,14 +161,15 @@ export default class InteractiveWebviewGenerator {
     displayColumn: vscode.ViewColumn | {
       viewColumn: vscode.ViewColumn;
       preserveFocus?: boolean | undefined;
-  },
+    },
     uri: vscode.Uri | undefined,
     options: { allowMultiplePanels?: boolean; title?: string; },
-  ) : Promise<PreviewPanel> {
+  ): Promise<PreviewPanel> {
     const that = this;
 
     return new Promise((resolve, reject) => {
       let previewPanel = (uri) ? that.webviewPanels.get(uri.toString()) : undefined;
+      log(`revealOrCreatePreview uri=${uri?.toString() ?? "none"} existing=${previewPanel !== undefined} allowMultiple=${options.allowMultiplePanels === true}`);
 
       if (previewPanel && !options.allowMultiplePanels) {
         if (!isObject(displayColumn)) {
@@ -190,7 +213,7 @@ export default class InteractiveWebviewGenerator {
             vscode.workspace.fs.writeFile(fileUri, te.encode(data))
               .then(() => {
                 console.log("File Saved");
-              }, (err : any) => {
+              }, (err: any) => {
                 vscode.window.showErrorMessage(`Error on writing file: ${err}`);
               });
           } catch (err) {
@@ -203,12 +226,17 @@ export default class InteractiveWebviewGenerator {
   handleMessage(
     previewPanel: PreviewPanel,
     message: {
-          command: string;
-          value: { err: any; type: string; data: string; }; },
+      command: string;
+      value: { err: any; type: string; data: string; };
+    },
   ) {
     console.log(`Message received from the webview: ${message.command}`);
+    log(`handleMessage command=${message.command} uri=${previewPanel.uri?.toString() ?? "none"} valueKeys=${message.value ? Object.keys(message.value).join(",") : "none"}`);
 
     switch (message.command) {
+    case "renderLog":
+      log(`webview ${JSON.stringify(message.value)}`);
+      break;
     case "onRenderFinished":
       previewPanel.onRenderFinished(message.value.err);
       break;
@@ -237,15 +265,15 @@ export default class InteractiveWebviewGenerator {
       break;
     default:
       previewPanel.handleMessage(message);
-                // forward unhandled messages to previewpanel
+      // forward unhandled messages to previewpanel
     }
   }
 
   createPreviewPanel(
     uri: vscode.Uri | undefined,
     displayColumn: vscode.ViewColumn | {
-        viewColumn: vscode.ViewColumn;
-        preserveFocus?: boolean | undefined;
+      viewColumn: vscode.ViewColumn;
+      preserveFocus?: boolean | undefined;
     },
     title: string | undefined,
   ) {
@@ -270,11 +298,13 @@ export default class InteractiveWebviewGenerator {
     return this.attachPreviewPanel(new PreviewPanel(uri, webViewPanel));
   }
 
-  updateContent(previewPanel: PreviewPanel) : void {
+  updateContent(previewPanel: PreviewPanel): void {
     const webviewPanel: vscode.WebviewPanel = previewPanel.getPanel();
+    log(`updateContent uri=${previewPanel.uri?.toString() ?? "none"} hadHtml=${!!webviewPanel.webview.html}`);
     if (!webviewPanel.webview.html) {
       webviewPanel.webview.html = "Please wait...";
     }
+    previewPanel.prepareForWebviewReload();
     previewPanel.setNeedsRebuild(false);
     webviewPanel.webview.html = prepareHTML(webviewPanelContent, this.context, "content", webviewPanel);
   }

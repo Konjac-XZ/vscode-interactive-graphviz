@@ -14,13 +14,17 @@ import DotCompletionItemProvider from "./language/CompletionItemProvider";
 import DotDocumentFormatter from "./language/DocumentFormatter";
 import DotHoverProvider from "./language/HoverProvider";
 import SymbolProvider from "./language/SymbolProvider";
+import { disposeLog, log } from "./logger";
 import * as settings from "./settings";
 
 function onActivate(context: vscode.ExtensionContext) {
+  log("extension activated");
   const graphvizView = new InteractiveWebviewGenerator(context);
+  context.subscriptions.push({ dispose: disposeLog });
 
   context.subscriptions.push(vscode.window.registerWebviewPanelSerializer("graphvizPreview", {
     async deserializeWebviewPanel(webviewPanel, state: PreviewPanelState | undefined) {
+      log("deserializeWebviewPanel graphvizPreview");
       await graphvizView.restorePreviewPanel(webviewPanel, state);
     },
   }));
@@ -29,9 +33,10 @@ function onActivate(context: vscode.ExtensionContext) {
 
   vscode.workspace.onDidChangeTextDocument((event) => {
     if (event.document.languageId === settings.languageId
-        || event.document.fileName.trim().toLowerCase().endsWith(settings.fileExtension)) {
+      || event.document.fileName.trim().toLowerCase().endsWith(settings.fileExtension)) {
       const panel = graphvizView.getPanel(event.document.uri);
       if (panel) {
+        log(`onDidChangeTextDocument requestRender uri=${event.document.uri.toString()} chars=${event.document.getText().length}`);
         panel.requestRender(event.document.getText());
       }
     }
@@ -39,9 +44,10 @@ function onActivate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument((doc) => {
     if (doc.languageId === settings.languageId
-        || doc.fileName.trim().toLowerCase().endsWith(settings.fileExtension)) {
+      || doc.fileName.trim().toLowerCase().endsWith(settings.fileExtension)) {
       const panel = graphvizView.getPanel(doc.uri);
       if (panel) {
+        log(`onDidSaveTextDocument requestRender uri=${doc.uri.toString()} chars=${doc.getText().length}`);
         panel.requestRender(doc.getText());
       }
     }
@@ -51,6 +57,7 @@ function onActivate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidOpenTextDocument((doc) => {
       if (doc.languageId !== settings.languageId) return;
       if (!settings.extensionConfig().get("openAutomatically")) return;
+      log(`onDidOpenTextDocument auto preview uri=${doc.uri.toString()}`);
 
       vscode.commands.executeCommand("graphviz-interactive-preview.preview.beside", {
         document: doc,
@@ -62,9 +69,10 @@ function onActivate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("graphviz-interactive-preview.preview.beside", (a) => {
+      log("command preview.beside invoked");
       // take document or string; default active editor if
       const args = a || {};
-      const options : {
+      const options: {
         document?: vscode.TextDocument,
         uri?: vscode.Uri,
         content?: string,
@@ -106,18 +114,20 @@ function onActivate(context: vscode.ExtensionContext) {
         options.displayColumn.preserveFocus = settings.extensionConfig().get("preserveFocus"); // default to user settings
       }
 
-      const execute = (o:any) => {
+      const execute = (o: any) => {
         graphvizView.revealOrCreatePreview(
           o.displayColumn,
           o.uri,
           o,
         )
-          .then((webpanel : PreviewPanel) => {
+          .then((webpanel: PreviewPanel) => {
+            log(`command preview resolved uri=${o.uri?.toString?.() ?? "none"} hasContent=${o.content !== undefined} chars=${o.content?.length ?? 0}`);
             // trigger dot render on page load success
             // just in case webpanel takes longer to load, wait for page
             // to ping back and perform action
-            // eslint-disable-next-line no-param-reassign
-            webpanel.waitingForRendering = o.content;
+            if (o.content !== undefined) {
+              webpanel.requestRender(o.content);
+            }
             // eslint-disable-next-line no-param-reassign
             webpanel.search = o.search;
 
