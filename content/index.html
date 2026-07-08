@@ -66,6 +66,31 @@
             fill: var(--vscode-foreground);
         }
 
+        #graph svg .graphviz-dimmed polygon,
+        #graph svg .graphviz-dimmed ellipse,
+        #graph svg .graphviz-dimmed path,
+        #graph svg .graphviz-dimmed polyline {
+            opacity: .18;
+        }
+
+        #graph svg .graphviz-dimmed text {
+            opacity: .28;
+        }
+
+        #graph svg .graphviz-selected polygon,
+        #graph svg .graphviz-selected ellipse,
+        #graph svg .graphviz-selected path,
+        #graph svg .graphviz-selected polyline {
+            opacity: 1;
+            stroke: var(--vscode-focusBorder, #007acc);
+            stroke-width: 2.5;
+            vector-effect: non-scaling-stroke;
+        }
+
+        #graph svg .edge.graphviz-selected path {
+            stroke-width: 2.5;
+        }
+
         #minimap {
             position: fixed;
             top: 42px;
@@ -103,19 +128,15 @@
     </style>
 
     <script src="dist/jquery.min.js"></script>
-    <script src="dist/jquery.mousewheel.js"></script>
-    <script src="dist/jquery.color.min.js"></script>
-    <!--<script src="graphvizSvg/bootstrap.min.js"></script>-->
-    <script src="graphvizSvg/jquery.graphviz.svg.js"></script>
 
     <script src="dist/d3.min.js"></script>
     <script src="dist/hpccjswasm.js"></script>
-    <script src="dist/d3-graphviz.min.js"></script>
 
     <script src="toolbar/jquery.toolbar.min.js"></script>
     <link rel="stylesheet" href="toolbar/jquery.toolbar.css" />
 
     <script type="module" src="dist/webviewuitoolkit.min.js"></script>
+    <script src="./graphvizCore.js"></script>
     <script src="./save.js"></script>
     <script src="./search.js"></script>
     <script src="./highlighting.js"></script>
@@ -194,8 +215,7 @@
         const currentHighlight = $();
 
         /** graphviz globals **/
-        // creates a d3-graphviz renderer instance, not to be confused with jquery.graphviz.svg
-        var graphviz = createGraphvizRenderer();
+        var graphvizWasm;
         // Store the last VSCode render message esp. dot source code stored in case it is needed for the SaveAs -> DOT functionality
         var vsCodeMessage;
         // object for saving configuration from the extension
@@ -209,8 +229,8 @@
         var minimapViewportFrame;
         const maxMinimapElements = 2500;
 
-        // Object for saving the current GraphVizSVG Object
-        var gv;
+        // Object for saving the current Graphviz SVG indexes and interaction helpers.
+        var gv = createGraphvizCore("#graph");
 
         // SearchObject which holds the current Search Settings
         const searchObject = {
@@ -228,23 +248,6 @@
         var currentSelection = [];
         var isDraggingMinimap = false;
 
-        function createGraphvizRenderer() {
-            return d3.select("#graph").graphviz();
-        }
-
-        function recreateGraphvizRenderer() {
-            d3.select("#graph").interrupt();
-            d3.select("#graph").selectAll("*").interrupt();
-
-            if (graphviz && graphviz.destroy) {
-                graphviz.destroy();
-            }
-
-            $("#graph").empty();
-            $("#minimap").hide().empty();
-            return createGraphvizRenderer();
-        }
-
         function persistState(state) {
             vscode.setState(Object.assign({}, vscode.getState() || {}, state, {
                 selectedEngine: selectedEngine,
@@ -255,7 +258,7 @@
         $("#searchtoolbar").hide();
 
         function reset() {
-            graphviz.resetZoom();
+            gv.resetZoom();
             scheduleMinimapViewportUpdate();
             gv.highlight(); // reset node selection on reset
             currentSelection = [];
@@ -267,15 +270,15 @@
                 return value * 16;
             }
             if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
-                const svg = graphviz.zoomSelection() && graphviz.zoomSelection().node();
+                const svg = gv.zoomSelection() && gv.zoomSelection().node();
                 return value * (axis === "x" ? svg.clientWidth : svg.clientHeight);
             }
             return value;
         }
 
         function setupWheelInteractions() {
-            const zoomBehavior = graphviz.zoomBehavior();
-            const zoomSelection = graphviz.zoomSelection();
+            const zoomBehavior = gv.zoomBehavior();
+            const zoomSelection = gv.zoomSelection();
             if (!zoomBehavior || !zoomSelection) {
                 return;
             }
@@ -393,6 +396,14 @@
             });
         }
 
+        async function getGraphvizWasm() {
+            if (!graphvizWasm) {
+                graphvizWasm = window["@hpcc-js/wasm"].graphviz;
+                await graphvizWasm.layout("digraph { a -> b }", "svg", selectedEngine);
+            }
+            return graphvizWasm;
+        }
+
         function finishRender(request, err) {
             if (request.finished) {
                 return;
@@ -438,53 +449,25 @@
             isRendering = true;
             $("#faulttoolbar").hide();
 
-            const engineChanged = request.engineChanged || request.engine !== lastRenderedEngine;
-            const transitionDelay = viewConfig ? viewConfig.transitionDelay : 0;
-            const transitionDuration = viewConfig ? viewConfig.transitionaDuration : 0;
             postRenderLog("renderRequest-start", {
                 engine: request.engine,
                 chars: request.dotSrc.length,
-                engineChanged: engineChanged,
-                transitionDelay: transitionDelay,
-                transitionDuration: transitionDuration,
+                engineChanged: request.engineChanged || request.engine !== lastRenderedEngine,
                 lastRenderedEngine: lastRenderedEngine
             });
 
-            if (engineChanged && getMainSvg()) {
-                postRenderLog("recreate-renderer", { engine: request.engine });
-                graphviz = recreateGraphvizRenderer();
-            }
-
-            let renderer = graphviz
-                .engine(request.engine)
-                .fade(!engineChanged)
-                .tweenPaths(!engineChanged) // expensive across different layout engines
-                .tweenShapes(!engineChanged) // expensive across different layout engines
-                .growEnteringEdges(!engineChanged)
-                .zoomScaleExtent([0, Infinity])
-                .zoom(true);
-
-            if (!engineChanged) {
-                const transition = d3.transition("startTransition")
-                    .ease(d3.easeLinear)
-                    .delay(transitionDelay)
-                    .duration(transitionDuration);
-                renderer = renderer.transition(transition);
-            }
-
-            function handleRenderCallback() {
-                postRenderLog("renderDot-callback", { engine: request.engine });
-                try {
-                    // this calls the jquery.graphviz.svg setup() directly,
-                    // it is normaly called internaly on object init
-                    // we need to call it manualy, bcs. the svg was regenerated by d3-graphviz
-                    const graphvizSvg = $('#graph').data('graphviz.svg');
-                    if (!graphvizSvg) {
-                        throw new Error("jquery.graphviz.svg data is not initialized");
-                    }
-                    postRenderLog("jquery-setup-start");
-                    graphvizSvg.setup()  //resetup
-                    postRenderLog("jquery-setup-finished");
+            postRenderLog("wasm-layout-start", { engine: request.engine });
+            getGraphvizWasm()
+                .then(function (renderer) {
+                    return renderer.layout(request.dotSrc, "svg", request.engine);
+                })
+                .then(function (svg) {
+                    postRenderLog("wasm-layout-finished", {
+                        engine: request.engine,
+                        svgChars: svg.length
+                    });
+                    gv.renderSvg(svg);
+                    postRenderLog("svg-index-finished");
                     setupWheelInteractions();
                     postRenderLog("wheel-setup-finished");
                     setupMinimap();
@@ -508,39 +491,14 @@
                     }
 
                     finishRender(request);
-                } catch (err) {
+                })
+                .catch(function (err) {
                     const message = err && err.message ? err.message : String(err);
-                    postRenderLog("post-render-error", { message: message, stack: err && err.stack });
-                    $('#faultmessage').html(message);
+                    postRenderLog("render-error", { message: message, stack: err && err.stack });
+                    $('#faultmessage').text(message);
                     $("#faulttoolbar").show();
                     finishRender(request, message);
-                }
-            }
-
-            renderer
-                .on("start.renderLog", function () { postRenderLog("d3-start", { engine: request.engine }); })
-                .on("layoutStart.renderLog", function () { postRenderLog("d3-layoutStart", { engine: request.engine }); })
-                .on("layoutEnd.renderLog", function () { postRenderLog("d3-layoutEnd", { engine: request.engine }); })
-                .on("renderStart.renderLog", function () { postRenderLog("d3-renderStart", { engine: request.engine }); })
-                .on("renderEnd.renderLog", function () { postRenderLog("d3-renderEnd", { engine: request.engine }); })
-                .on("end.renderLog", function () { postRenderLog("d3-end", { engine: request.engine }); })
-                .onerror(function (err) {
-                $('#faultmessage').html(err);
-                $("#faulttoolbar").show();
-                postRenderLog("d3-error", { err: String(err) });
-                finishRender(request, err);
                 });
-
-            try {
-                postRenderLog("renderDot-call", { engine: request.engine });
-                renderer.renderDot(request.dotSrc, handleRenderCallback);
-            } catch (err) {
-                const message = err && err.message ? err.message : String(err);
-                postRenderLog("renderDot-throw", { message: message, stack: err && err.stack });
-                $('#faultmessage').html(message);
-                $("#faulttoolbar").show();
-                finishRender(request, message);
-            }
         }
 
         function render(dotSrc, options) {
@@ -555,16 +513,19 @@
         }
 
         function getMainSvg() {
-            return document.querySelector("#graph>svg");
+            return gv.getMainSvg();
         }
 
         function getMainGraphGroup() {
-            const svg = getMainSvg();
-            return svg ? svg.querySelector("g") : null;
+            return gv.getMainGraphGroup();
+        }
+
+        function getMainZoomLayer() {
+            return gv.getZoomLayer();
         }
 
         function getOriginalZoomTransform() {
-            return graphviz._originalTransform || d3.zoomIdentity;
+            return gv.getOriginalZoomTransform();
         }
 
         function getSvgPointFromClient(svg, clientX, clientY) {
@@ -638,15 +599,15 @@
             }
 
             if (mainGraph.querySelectorAll("*").length > maxMinimapElements) {
-                graphviz.on("zoom.minimap", null);
+                gv.on("zoom.minimap", null);
                 $("#minimap").hide().empty();
                 return;
             }
 
             const minimapSvg = mainSvg.cloneNode(false);
-            const minimapGraph = mainGraph.cloneNode(true);
-            const originalTransform = getOriginalZoomTransform();
-            minimapGraph.setAttribute("transform", originalTransform.toString());
+            const mainZoomLayer = getMainZoomLayer();
+            const minimapGraph = (mainZoomLayer || mainGraph).cloneNode(true);
+            minimapGraph.removeAttribute("transform");
 
             minimapSvg.removeAttribute("id");
             minimapSvg.removeAttribute("style");
@@ -659,15 +620,15 @@
             minimapSvg.appendChild(viewport);
 
             $("#minimap").empty().append(minimapSvg).show();
-            graphviz.on("zoom.minimap", scheduleMinimapViewportUpdate);
+            gv.on("zoom.minimap", scheduleMinimapViewportUpdate);
             scheduleMinimapViewportUpdate();
         }
 
         function panToMinimapPoint(clientX, clientY) {
             const mainSvg = getMainSvg();
             const minimapPoint = getMinimapSvgPoint(clientX, clientY);
-            const zoomBehavior = graphviz.zoomBehavior();
-            const zoomSelection = graphviz.zoomSelection();
+            const zoomBehavior = gv.zoomBehavior();
+            const zoomSelection = gv.zoomSelection();
             if (!mainSvg || !minimapPoint || !zoomBehavior || !zoomSelection) {
                 return;
             }
@@ -731,85 +692,70 @@
         }
 
         $(document).ready(function () {
-            // this inits the graphviz object from jquery.grapviz.svg.js
-            $("#graph").graphviz({
-                // see jquery.graphviz.svg.js -> GraphvizSvg.DEFAULTS
-                // and https://github.com/mountainstorm/jquery.graphviz.svg
-                // to see what can be passed in this init-object
-                shrink: null,
-                zoom: false,
-                ready: function () {
-                    gv = this
+            $("#graph").on("click", "g.node", function (event) {
+                const set = $();
+                set.push(this);
 
-                    gv.nodes().click(function (event) {
-                        const set = $();
-                        set.push(this);
+                var obj = {
+                    set: set,
+                    direction: searchObject.direction
+                };
 
-                        var obj = {
-                            set: set,
-                            direction: searchObject.direction
-                        };
-
-                        // If CMD or CTRL is pressed, then add this to the selection
-                        if (event.ctrlKey || event.metaKey || event.shiftKey) {
-                            currentSelection.push(obj);
-                        } else {
-                            currentSelection = [obj];
-                        }
-
-                        highlight();
-
-                        vscode.postMessage({
-                            command: 'onClick', value: {
-                                // I guess: TODO: report which node was clicked
-                                node: DomToJsonAttribs(this),
-                            }
-                        })
-                    })
-                    gv.nodes().dblclick(function () {
-                        vscode.postMessage({
-                            command: 'onDblClick', value: {
-                                // I guess: TODO: report which node was clicked, to show the code?
-                                node: DomToJsonAttribs(this),
-                            }
-                        })
-                    })
-
-                    gv.clusters().click(function (event) {
-                        const set = $();
-                        set.push(this);
-
-                        var obj = {
-                            set: set,
-                            direction: "single"
-                        };
-
-                        // If CMD or CTRL is pressed, then add this to the selection
-                        if (event.ctrlKey || event.metaKey || event.shiftKey) {
-                            currentSelection.push(obj);
-                        } else {
-                            currentSelection = [obj];
-                        }
-
-                        highlight();
-
-                        vscode.postMessage({
-                            command: 'onClick', value: {
-                                // I guess: TODO: report which node was clicked
-                                node: DomToJsonAttribs(this),
-                            }
-                        })
-                    })
-
-                    $(document).keydown(function (evt) {
-                        // press escape to cancel highlight
-                        if (evt.keyCode == 27) {
-                            gv.highlight()
-                        }
-                    })
-
+                // If CMD or CTRL is pressed, then add this to the selection
+                if (event.ctrlKey || event.metaKey || event.shiftKey) {
+                    currentSelection.push(obj);
+                } else {
+                    currentSelection = [obj];
                 }
-            });
+
+                highlight();
+
+                vscode.postMessage({
+                    command: 'onClick', value: {
+                        node: DomToJsonAttribs(this),
+                    }
+                })
+            })
+            $("#graph").on("dblclick", "g.node", function () {
+                vscode.postMessage({
+                    command: 'onDblClick', value: {
+                        node: DomToJsonAttribs(this),
+                    }
+                })
+            })
+
+            $("#graph").on("click", "g.cluster", function (event) {
+                const set = $();
+                set.push(this);
+
+                var obj = {
+                    set: set,
+                    direction: "single"
+                };
+
+                // If CMD or CTRL is pressed, then add this to the selection
+                if (event.ctrlKey || event.metaKey || event.shiftKey) {
+                    currentSelection.push(obj);
+                } else {
+                    currentSelection = [obj];
+                }
+
+                highlight();
+
+                vscode.postMessage({
+                    command: 'onClick', value: {
+                        node: DomToJsonAttribs(this),
+                    }
+                })
+            })
+
+            $(document).keydown(function (evt) {
+                // press escape to cancel highlight
+                if (evt.keyCode == 27) {
+                    currentSelection = [];
+                    gv.highlight()
+                }
+            })
         });
 
         var TRange = null;

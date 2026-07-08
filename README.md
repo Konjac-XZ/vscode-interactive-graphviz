@@ -118,8 +118,8 @@ see [AUTHORS](AUTHORS) for a list contributors.
 
 ## Credits
 
-* graph engine: [d3-graphviz](https://github.com/magjac/d3-graphviz)
-* edge tracking: [jquery.graphviz.svg](https://github.com/mountainstorm/jquery.graphviz.svg/)
+* graph engine: [@hpcc-js/wasm](https://github.com/hpcc-systems/hpcc-js-wasm)
+* edge tracking: built-in SVG index and highlighting
 * webview handling: [vscode-graphviz](https://github.com/joaompinto/vscode-graphviz/)
 * dot language support, syntax highlighting, snippets: taken from [vscode-graphviz](https://github.com/joaompinto/vscode-graphviz/) with permission from the author [@joaompinto](https://github.com/joaompinto)
 
