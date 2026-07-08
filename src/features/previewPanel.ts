@@ -168,6 +168,10 @@ export default class PreviewPanel {
   public prepareForWebviewReload(dotSrc?: string) {
     log(`prepareForWebviewReload(uri=${this.uri?.toString() ?? "none"}, hasDot=${dotSrc !== undefined}, started=${this.startedRenders}, locked=${this.lockRender}, hasProgress=${this.progressResolve !== undefined})`);
     this.prepareForRefresh(dotSrc);
+    this.resetRenderStateAfterWebviewReload();
+  }
+
+  private resetRenderStateAfterWebviewReload() {
     if (this.timeoutForWaiting) {
       clearTimeout(this.timeoutForWaiting);
       this.timeoutForWaiting = undefined;
@@ -458,6 +462,7 @@ export default class PreviewPanel {
      */
   public onPageLoaded() {
     log(`onPageLoaded(uri=${this.uri?.toString() ?? "none"}) waiting=${this.waitingForRendering !== undefined} last=${this.lastDotSource !== undefined}`);
+    this.resetRenderStateAfterWebviewReload();
     if (this.waitingForRendering === undefined && this.lastDotSource !== undefined) {
       this.waitingForRendering = this.lastDotSource;
     }
