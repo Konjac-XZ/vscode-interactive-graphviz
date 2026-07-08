@@ -6,6 +6,7 @@
 import * as vscode from "vscode";
 import {
   GraphvizRenderOptions,
+  GraphvizRenderOptionsInput,
   sanitizeGraphvizRenderOptions,
 } from "../graphviz/dotOptions";
 import { prepareGraphvizRender } from "../graphviz/render";
@@ -144,7 +145,7 @@ export default class PreviewPanel {
     return this.renderOptions;
   }
 
-  public updateRenderOptions(options: Partial<GraphvizRenderOptions>) {
+  public updateRenderOptions(options: GraphvizRenderOptionsInput) {
     this.renderOptions = sanitizeGraphvizRenderOptions({
       ...this.renderOptions,
       ...options,

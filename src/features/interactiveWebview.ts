@@ -9,7 +9,10 @@ import * as vscode from "vscode";
 import { Utils } from "vscode-uri";
 import { TextEncoder } from "text-encoding";
 import { isObject } from "lodash";
-import { GraphvizRenderOptions } from "../graphviz/dotOptions";
+import {
+  GraphvizRenderOptions,
+  GraphvizRenderOptionsInput,
+} from "../graphviz/dotOptions";
 import PreviewPanel from "./previewPanel";
 import prepareHTML from "../prepareHTML";
 import { log } from "../logger";
@@ -23,6 +26,7 @@ export interface PreviewPanelState {
   title?: string;
   content?: string;
   search?: unknown;
+  renderOptions?: GraphvizRenderOptionsInput;
 }
 
 /** global vars */
@@ -141,6 +145,10 @@ export default class InteractiveWebviewGenerator {
 
     if (state?.search != null) {
       previewPanel.search = state.search as PreviewPanel["search"];
+    }
+
+    if (state?.renderOptions) {
+      previewPanel.updateRenderOptions(state.renderOptions);
     }
 
     if (state?.content !== undefined) {
